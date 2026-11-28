@@ -23,6 +23,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
@@ -56,6 +57,7 @@ import org.springframework.integration.test.util.TestUtils;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assumptions.assumeThat;
 import static org.mockito.Mockito.mock;
 
@@ -431,6 +433,49 @@ class KafkaBinderMetricsTest {
 			.as("close() did not return within 20s:%n%s", metricsThreadDump())
 			.isFalse();
 		assertThat(scheduler.isTerminated()).isTrue();
+		assertThat(metadataConsumers).isEmpty();
+	}
+
+	@Test
+	void closeReleasesConsumerFactoryLockWhenMetadataConsumerCloseFails() throws Exception {
+		topicsInUse.put(
+			TEST_TOPIC,
+			new TopicInformation("group8-metrics", partitions(new Node(0, null, 0)), false)
+		);
+		topicsInUse.put(
+			"test2",
+			new TopicInformation("group9-metrics", partitions(new Node(0, null, 0)), false)
+		);
+		KafkaConsumer failingConsumer = mock(KafkaConsumer.class);
+		Mockito.doThrow(new KafkaException("close failed")).when(failingConsumer).close();
+		org.mockito.BDDMockito
+			.given(consumerFactory.createConsumer(
+				ArgumentMatchers.eq("group9-metrics"), ArgumentMatchers.any()))
+			.willReturn(failingConsumer);
+
+		metrics.bindTo(meterRegistry);
+		meterRegistry.get(KafkaBinderMetrics.OFFSET_LAG_METRIC_NAME)
+			.tag("group", "group8-metrics").tag("topic", TEST_TOPIC).gauge().value();
+		meterRegistry.get(KafkaBinderMetrics.OFFSET_LAG_METRIC_NAME)
+			.tag("group", "group9-metrics").tag("topic", "test2").gauge().value();
+		Map<?, ?> metadataConsumers = TestUtils.getPropertyValue(metrics, "metadataConsumers", Map.class);
+		assertThat(metadataConsumers).hasSize(2);
+
+		Throwable closeFailure = catchThrowable(metrics::close);
+
+		ReentrantLock lock = TestUtils.getPropertyValue(metrics, "consumerFactoryLock", ReentrantLock.class);
+		boolean acquiredByAnotherThread = CompletableFuture.supplyAsync(() -> {
+			boolean acquired = lock.tryLock();
+			if (acquired) {
+				lock.unlock();
+			}
+			return acquired;
+		}).get(10, TimeUnit.SECONDS);
+		assertThat(acquiredByAnotherThread)
+			.as("consumerFactoryLock is still held after close()")
+			.isTrue();
+		assertThat(closeFailure).isNull();
+		Mockito.verify(consumer).close();
 		assertThat(metadataConsumers).isEmpty();
 	}
 
