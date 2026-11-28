@@ -322,10 +322,21 @@ public class KafkaBinderMetrics
 				}
 			}
 			finally {
-				this.scheduler = null;
-				this.metadataConsumers.values().forEach(Consumer::close);
-				this.metadataConsumers.clear();
-				this.consumerFactoryLock.unlock();
+				try {
+					this.scheduler = null;
+					this.metadataConsumers.forEach((group, consumer) -> {
+						try {
+							consumer.close();
+						}
+						catch (Exception ex) {
+							LOG.warn("Failed to close the metadata consumer for group: " + group, ex);
+						}
+					});
+					this.metadataConsumers.clear();
+				}
+				finally {
+					this.consumerFactoryLock.unlock();
+				}
 			}
 		}
 	}
