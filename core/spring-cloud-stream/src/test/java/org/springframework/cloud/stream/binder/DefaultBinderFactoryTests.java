@@ -28,8 +28,11 @@ import org.springframework.cloud.stream.utils.MockBinderConfiguration;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.Lifecycle;
 import org.springframework.context.SmartLifecycle;
+import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.Resource;
 import org.springframework.messaging.MessageChannel;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -90,6 +93,29 @@ class DefaultBinderFactoryTests {
 		assertThat(binderContext.isRunning()).isTrue();
 		assertThat(lifecycleBean(binderContext, SMART_LIFECYCLE_BEAN).isRunning()).isTrue();
 		binderFactory.destroy();
+	}
+
+	@Test
+	void resolvesResourcesWithParentProtocolResolver() {
+		String location = "test-resource:fixture";
+		Resource expected = new ByteArrayResource(new byte[] { 1 });
+
+		try (AnnotationConfigApplicationContext parentContext = new AnnotationConfigApplicationContext()) {
+			parentContext.addProtocolResolver((name, resourceLoader) -> location.equals(name) ? expected : null);
+			parentContext.refresh();
+
+			DefaultBinderFactory binderFactory = new DefaultBinderFactory(Map.of(), null, null);
+			binderFactory.setApplicationContext(parentContext);
+			BinderType binderType = new BinderType("mock", new Class<?>[] { MockBinderConfiguration.class });
+			BinderConfiguration binderConfiguration = new BinderConfiguration("mock", Map.of(), true, true);
+
+			try (ConfigurableApplicationContext binderContext = binderFactory.initializeBinderContextSimple("mock",
+				Map.of(), binderType, binderConfiguration, true)) {
+				assertThat(binderContext.getParent()).isSameAs(parentContext);
+				assertThat(parentContext.getResource(location)).isSameAs(expected);
+				assertThat(binderContext.getResource(location)).isSameAs(expected);
+			}
+		}
 	}
 
 	private static DefaultBinderFactory createBinderFactoryWithLifecycleBeans() {
