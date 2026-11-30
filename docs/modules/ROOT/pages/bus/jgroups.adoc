@@ -41,10 +41,3 @@ Add the following dependency to your Maven project:
     <artifactId>spring-cloud-starter-bus-jgroups</artifactId>
 </dependency>
 ----
-
-NOTE: Spring Cloud Bus no longer depends on `spring-cloud-starter`.
-It declares only the `spring-cloud-commons`, `spring-cloud-context` and `spring-boot-autoconfigure` artifacts that it uses.
-Libraries that `spring-cloud-starter` used to bring in transitively are therefore no longer on the classpath of an application that depends only on `spring-cloud-starter-bus-jgroups`.
-This includes the Spring Boot starter (which provides logging and YAML support) and Bouncy Castle (`bcprov-jdk18on`).
-A typical Spring Boot application already has the Spring Boot starter.
-If your application relies on one of these libraries, declare it explicitly.
