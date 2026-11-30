@@ -54,20 +54,8 @@
 			</roles>
 		</developer>
 	</developers>
-	<properties>
-		<spring-cloud-commons.version>5.1.1-SNAPSHOT</spring-cloud-commons.version>
-	</properties>
-
 	<dependencyManagement>
 		<dependencies>
-			<!-- TODO: move commons dependency to stream parent -->
-			<dependency>
-				<groupId>org.springframework.cloud</groupId>
-				<artifactId>spring-cloud-commons-dependencies</artifactId>
-				<version>${spring-cloud-commons.version}</version>
-				<type>pom</type>
-				<scope>import</scope>
-			</dependency>
 			<dependency>
 				<groupId>org.springframework.cloud</groupId>
 				<artifactId>spring-cloud-test-support</artifactId>
