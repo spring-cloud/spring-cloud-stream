@@ -24,6 +24,8 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.cloud.stream.utils.MockBinderConfiguration;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.Lifecycle;
@@ -31,6 +33,7 @@ import org.springframework.context.SmartLifecycle;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
 import org.springframework.messaging.MessageChannel;
@@ -118,6 +121,30 @@ class DefaultBinderFactoryTests {
 		}
 	}
 
+	@Test
+	void bindsResourcePropertyOfBinderContextWithParentProtocolResolver() {
+		String location = "test-resource:fixture";
+		Resource expected = new ByteArrayResource(new byte[] { 1 });
+
+		try (AnnotationConfigApplicationContext parentContext = new AnnotationConfigApplicationContext()) {
+			parentContext.addProtocolResolver((name, resourceLoader) -> location.equals(name) ? expected : null);
+			parentContext.getEnvironment().getPropertySources()
+				.addFirst(new MapPropertySource("test", Map.of("test.resource", location)));
+			parentContext.refresh();
+
+			DefaultBinderFactory binderFactory = new DefaultBinderFactory(Map.of(), null, null);
+			binderFactory.setApplicationContext(parentContext);
+			BinderType binderType = new BinderType("mock",
+					new Class<?>[] { MockBinderConfiguration.class, ResourcePropertiesConfiguration.class });
+			BinderConfiguration binderConfiguration = new BinderConfiguration("mock", Map.of(), true, true);
+
+			try (ConfigurableApplicationContext binderContext = binderFactory.initializeBinderContextSimple("mock",
+				Map.of(), binderType, binderConfiguration, true)) {
+				assertThat(binderContext.getBean(ResourceProperties.class).getResource()).isSameAs(expected);
+			}
+		}
+	}
+
 	private static DefaultBinderFactory createBinderFactoryWithLifecycleBeans() {
 		BinderType binderType = new BinderType("mock",
 				new Class[] { MockBinderConfiguration.class, LifecycleBeansBinderConfiguration.class });
@@ -177,6 +204,27 @@ class DefaultBinderFactoryTests {
 	}
 
 	static class RunningStateSmartLifecycle extends RunningStateLifecycle implements SmartLifecycle {
+
+	}
+
+	@Configuration
+	@EnableConfigurationProperties(ResourceProperties.class)
+	static class ResourcePropertiesConfiguration {
+
+	}
+
+	@ConfigurationProperties("test")
+	static class ResourceProperties {
+
+		private Resource resource;
+
+		public Resource getResource() {
+			return this.resource;
+		}
+
+		public void setResource(Resource resource) {
+			this.resource = resource;
+		}
 
 	}
 
