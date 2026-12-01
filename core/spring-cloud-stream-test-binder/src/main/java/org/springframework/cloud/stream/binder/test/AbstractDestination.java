@@ -35,8 +35,17 @@ abstract class AbstractDestination {
 	}
 
 	void setChannel(SubscribableChannel channel) {
-		this.channels.add((AbstractSubscribableChannel) channel);
-		this.afterChannelIsSet(this.channels.size() - 1, ((AbstractSubscribableChannel) channel).getBeanName());
+		AbstractSubscribableChannel newChannel = (AbstractSubscribableChannel) channel;
+		String name = newChannel.getBeanName();
+		for (int i = 0; i < this.channels.size(); i++) {
+			if (this.channels.get(i).getBeanName().equals(name)) {
+				this.channels.set(i, newChannel);
+				this.afterChannelIsSet(i, name);
+				return;
+			}
+		}
+		this.channels.add(newChannel);
+		this.afterChannelIsSet(this.channels.size() - 1, name);
 	}
 
 	void afterChannelIsSet(int channelIndex, String name) {
