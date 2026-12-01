@@ -17,48 +17,38 @@
 package org.springframework.cloud.stream.binder.test;
 
 import java.util.ArrayList;
-import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 import org.springframework.integration.channel.AbstractSubscribableChannel;
 import org.springframework.messaging.SubscribableChannel;
 
 /**
  * @author Oleg Zhurakousky
+ * @author Mattia Gualtieri
  *
  */
 abstract class AbstractDestination {
 
-	private final List<AbstractSubscribableChannel> channels = new ArrayList<>();
+	private final Map<String, AbstractSubscribableChannel> channels = new LinkedHashMap<>();
 
 	SubscribableChannel getChannel(int index) {
-		return this.channels.get(index);
+		return new ArrayList<>(this.channels.values()).get(index);
 	}
 
 	void setChannel(SubscribableChannel channel) {
-		AbstractSubscribableChannel newChannel = (AbstractSubscribableChannel) channel;
-		String name = newChannel.getBeanName();
-		for (int i = 0; i < this.channels.size(); i++) {
-			if (this.channels.get(i).getBeanName().equals(name)) {
-				this.channels.set(i, newChannel);
-				this.afterChannelIsSet(i, name);
-				return;
-			}
-		}
-		this.channels.add(newChannel);
-		this.afterChannelIsSet(this.channels.size() - 1, name);
+		AbstractSubscribableChannel subscribableChannel = (AbstractSubscribableChannel) channel;
+		String name = subscribableChannel.getBeanName();
+		this.channels.put(name, subscribableChannel);
+		this.afterChannelIsSet(name);
 	}
 
-	void afterChannelIsSet(int channelIndex, String name) {
+	void afterChannelIsSet(String name) {
 		// noop
 	}
 
 	SubscribableChannel getChannelByName(String name) {
 		name = name.endsWith(".destination") ? name : name + ".destination";
-		for (AbstractSubscribableChannel subscribableChannel : channels) {
-			if (subscribableChannel.getBeanName().equals(name)) {
-				return subscribableChannel;
-			}
-		}
-		return null;
+		return this.channels.get(name);
 	}
 }
