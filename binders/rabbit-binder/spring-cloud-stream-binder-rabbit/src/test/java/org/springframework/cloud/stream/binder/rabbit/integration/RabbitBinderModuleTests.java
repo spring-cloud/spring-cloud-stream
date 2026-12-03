@@ -446,12 +446,13 @@ class RabbitBinderModuleTests {
 		ConsumerProperties consumerProperties = new ConsumerProperties();
 		bindingProperties.setConsumer(consumerProperties);
 
-		RabbitConsumerProperties extendedConsumerProperties = controller.createInputBinding(inputName, "rabbit",
-				bindingProperties);
+		Object notYet = controller.createInputBinding(inputName, "rabbit", bindingProperties);
+		assertThat(notYet).isNull(); // the binding does not exist until it is initialized
 		bindings = controller.queryStates();
 		assertThat(bindings).isEmpty();
 
-		extendedConsumerProperties = controller.initializeInputBinding(inputName);
+		RabbitConsumerProperties extendedConsumerProperties = controller.initializeInputBinding(inputName);
+		assertThat(extendedConsumerProperties).isNotNull();
 
 		bindings = controller.queryStates();
 
@@ -461,11 +462,11 @@ class RabbitBinderModuleTests {
 		assertThat(binding.get("group")).isEqualTo("myGroup");
 		assertThat(binding.get("name")).isEqualTo("myDest");
 
-		RabbitProducerProperties extendedProducerproperties = controller.createOutputBinding(outputName, "rabbit",
-				bindingProperties);
+		assertThat((Object) controller.createOutputBinding(outputName, "rabbit", bindingProperties)).isNull();
 		bindings = controller.queryStates();
 		assertThat(bindings.size()).isEqualTo(1);
-		extendedProducerproperties = controller.initializeOutputBinding(outputName);
+		RabbitProducerProperties extendedProducerproperties = controller.initializeOutputBinding(outputName);
+		assertThat(extendedProducerproperties).isNotNull();
 		bindings = controller.queryStates();
 		assertThat(bindings.size()).isEqualTo(2);
 	}

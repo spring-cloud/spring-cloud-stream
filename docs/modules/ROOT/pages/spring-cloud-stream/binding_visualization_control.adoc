@@ -25,21 +25,19 @@ assertThat(binding.isRunning()).isFalse();
 
 === Define new and manage existing bindings
 
-Additionally, starting version 4.2 using `BindingsLifecycleController` you can define new bindings as well as modify existing bindings configuration by accessing
-its Consumer and Producer configuration properties for more dynamic management of its values.
+Additionally, using `BindingsLifecycleController` you can create new bindings at runtime as well as modify the configuration of existing bindings by accessing
+their consumer and producer extension properties for more dynamic management of their values.
 
-For example.
+Creating a binding is a two-step process:
 
-To define new input binding you can call `BindingsLifecycleController.createInputBinding(..)` method (see below). There is equivalent of `createOutputBinding(..)` method.
+1. `createInputBinding(..)` (or `createOutputBinding(..)`) registers the `BindingProperties` (destination, group, content type, etc.) under the binding name. No binding exists yet, so these methods return `null`.
+2. `initializeInputBinding(..)` (or `initializeOutputBinding(..)`) creates the binding and returns its binder-specific extension properties (e.g., `RabbitConsumerProperties`).
 
 [source,java]
 ----
-DefaultBinderFactory binderFactory = context.getBean(DefaultBinderFactory.class);
-Object binder = binderFactory.getBinder("rabbit", MessageChannel.class);
-
-String inputName = "test-output-binding";
-
 BindingsLifecycleController controller = context.getBean(BindingsLifecycleController.class);
+
+String inputName = "test-input-binding";
 
 BindingProperties bindingProperties = new BindingProperties();
 bindingProperties.setDestination("myDest");
@@ -47,22 +45,26 @@ bindingProperties.setGroup("myGroup"); // must define group for input binding
 ConsumerProperties consumerProperties = new ConsumerProperties();
 bindingProperties.setConsumer(consumerProperties);
 
-RabbitConsumerProperties extendedConsumerProperties = controller.createInputBinding(inputName, "rabbit", bindingProperties);
+controller.createInputBinding(inputName, "rabbit", bindingProperties);
+RabbitConsumerProperties extendedConsumerProperties = controller.initializeInputBinding(inputName);
 ----
 
-You can then manage its properties by calling `getExtensionProperties(..)` method.
+The binder you name (`"rabbit"` above) must be an `ExtendedPropertiesBinder`, otherwise an `IllegalStateException` is thrown. Anonymous (group-less) input bindings are not allowed for explicit creation.
+
+NOTE: The `defineInputBinding(..)` and `defineOutputBinding(..)` methods are deprecated since 5.0.2 in favor of the methods described above.
+
+You can later get the extension properties of any binding by calling the `getExtensionProperties(..)` method.
 
 [source,java]
 ----
-KafkaConsumerProperties properties = controller.getExtensionProperties("test-input-binding”);
-
+RabbitConsumerProperties properties = controller.getExtensionProperties("test-input-binding");
 ----
 
 NOTE: Unlike binding names derived from function definition, explicitly defined bindings do not carry the `in-0/out-0` suffix since they are not backed by an actual function.
 
-The `getExtensionProperties(..)` operation is defined to ensure you get the proper type of the configuration properties class, so depending on the binder and binding used you can safely cast your extension properties to appropriate type. In our case it is `KafkaConsumerProperties` properties.
+The `getExtensionProperties(..)` operation is defined to ensure you get the proper type of the configuration properties class, so depending on the binder and binding used you can safely cast your extension properties to the appropriate type. In our case it is `RabbitConsumerProperties`.
 
-NOTE: Depending on the type of property you change, you may need to re-start the binding for it to take effect (ass seen earlier)
+NOTE: Depending on the type of property you change, you may need to re-start the binding for it to take effect (as seen earlier).
 
 [[actuator]]
 == Actuator
