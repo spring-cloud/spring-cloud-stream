@@ -69,6 +69,8 @@ public class InteractiveQueryService {
 
 	private final KafkaStreamsVersionAgnosticTopologyInfoFacade topologyInfoFacade;
 
+	private final RetryTemplate retryTemplate;
+
 	private StoreQueryParametersCustomizer<?> storeQueryParametersCustomizer;
 
 	/**
@@ -81,6 +83,12 @@ public class InteractiveQueryService {
 		this.kafkaStreamsRegistry = kafkaStreamsRegistry;
 		this.binderConfigurationProperties = binderConfigurationProperties;
 		this.topologyInfoFacade = new KafkaStreamsVersionAgnosticTopologyInfoFacade();
+
+		var stateStoreRetry = this.binderConfigurationProperties.getStateStoreRetry();
+		this.retryTemplate = new RetryTemplate(RetryPolicy.builder()
+			.maxRetries(stateStoreRetry.getMaxAttempts())
+			.delay(Duration.ofMillis(stateStoreRetry.getBackoffPeriod()))
+			.build());
 	}
 
 	/**
@@ -103,7 +111,7 @@ public class InteractiveQueryService {
 		AtomicReference<StoreQueryParameters<T>> storeQueryParametersAtomicReference = new AtomicReference<>(storeQueryParams);
 
 		try {
-			return getRetryTemplate().execute(() -> {
+			return retryTemplate.execute(() -> {
 				T store = null;
 				Throwable throwable = null;
 				if (contextSpecificKafkaStreams != null) {
@@ -224,8 +232,6 @@ public class InteractiveQueryService {
 	 * @return the {@link HostInfo} where the key for the provided store is hosted currently
 	 */
 	public <K> HostInfo getHostInfo(String store, K key, Serializer<K> serializer) {
-		final RetryTemplate retryTemplate = getRetryTemplate();
-
 		try {
 			return retryTemplate.execute(() -> {
 				Throwable throwable = null;
@@ -249,17 +255,6 @@ public class InteractiveQueryService {
 			ReflectionUtils.rethrowRuntimeException(ex.getCause());
 			return null;
 		}
-	}
-
-	private RetryTemplate getRetryTemplate() {
-
-		var stateStoreRetry = this.binderConfigurationProperties.getStateStoreRetry();
-		RetryPolicy retryPolicy = RetryPolicy.builder()
-			.maxRetries(stateStoreRetry.getMaxAttempts())
-			.delay(Duration.ofMillis(stateStoreRetry.getBackoffPeriod()))
-			.build();
-
-		return new RetryTemplate(retryPolicy);
 	}
 
 	/**
