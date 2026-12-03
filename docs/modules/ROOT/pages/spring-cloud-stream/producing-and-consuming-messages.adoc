@@ -440,6 +440,28 @@ By showing two examples we want to emphasize the approach will work with any typ
 
 NOTE: If you are using the Solace PubSub+ binder, Spring Cloud Stream has reserved the `scst_targetDestination` header (retrievable via BinderHeaders.TARGET_DESTINATION), which allows for messages to be redirected from their bindings' configured destination to the target destination specified by this header. This allows for the binder to manage the resources necessary to publish to dynamic destinations, relieving the framework from having to do so, and avoids the caching issues mentioned in the previous Note. More info https://github.com/SolaceProducts/solace-spring-cloud/tree/master/solace-spring-cloud-starters/solace-spring-cloud-stream-starter#dynamic-producer-destinations[here]. 
 
+[[streambridge-send-to-binding]]
+==== Sending to a binding rather than a destination
+
+The `send(name, data)` methods treat `name` as a binding name first, but if no such binding exists they treat it as the name of a *dynamic destination* and create a new binding for it.
+This can be surprising when the name you pass is the name of a destination that some other binding is already configured with. Consider the following configuration:
+
+[source,properties]
+----
+spring.cloud.stream.bindings.myBinding.destination=testQueue
+----
+
+`streamBridge.send("myBinding", "foo")` sends to `testQueue` via the `myBinding` binding, while `streamBridge.send("testQueue", "foo")` creates a separate dynamic binding named `testQueue` (which also happens to target a destination named `testQueue`) that doesn't share any of the properties configured for `myBinding`.
+
+If you want to make sure that you are always sending through an existing binding, and never create a dynamic one by accident (for example, due to a typo in the name), use `sendToBinding(..)`:
+
+[source,java]
+----
+streamBridge.sendToBinding("myBinding", "foo");
+----
+
+The binding must be known (declared by a function or supplier, or configured with `spring.cloud.stream.bindings.<name>.*` properties). Otherwise an `IllegalArgumentException` is thrown. `sendToBinding(..)` is also available with an explicit output content type.
+
 [[output-content-type-with-streambridge]]
 ==== Output Content Type with StreamBridge
 

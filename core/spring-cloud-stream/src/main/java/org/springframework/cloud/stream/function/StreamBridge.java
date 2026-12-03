@@ -196,6 +196,30 @@ public final class StreamBridge implements StreamOperations, SmartInitializingSi
 		return this.send(bindingName, binderName, data, contentType);
 	}
 
+	@Override
+	public boolean sendToBinding(String bindingName, Object data) {
+		assertBindingExists(bindingName);
+		return this.send(bindingName, data);
+	}
+
+	@Override
+	public boolean sendToBinding(String bindingName, Object data, MimeType outputContentType) {
+		assertBindingExists(bindingName);
+		return this.send(bindingName, data, outputContentType);
+	}
+
+	private void assertBindingExists(String bindingName) {
+		Assert.hasText(bindingName, "'bindingName' must not be empty");
+		boolean exists = this.bindingServiceProperties.getBindings().containsKey(bindingName)
+				|| this.bindingService.getProducerBinding(bindingName) != null
+				|| this.channelCache.containsKey(bindingName)
+				|| this.applicationContext.containsBean(bindingName);
+		if (!exists) {
+			throw new IllegalArgumentException("There is no binding named '" + bindingName + "'. "
+					+ "sendToBinding(..) does not create dynamic destinations; use send(..) for that.");
+		}
+	}
+
 	private static MimeType determineContentType(String bindingName, BindingServiceProperties bindingServiceProperties) {
 		var bindingProperties = bindingServiceProperties.getBindingProperties(bindingName);
 		return StringUtils.hasText(bindingProperties.getContentType()) ?
