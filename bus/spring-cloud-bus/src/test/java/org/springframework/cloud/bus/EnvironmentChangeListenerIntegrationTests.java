@@ -43,7 +43,8 @@ import static org.mockito.Mockito.verify;
 @RunWith(SpringRunner.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
 		classes = EnvironmentChangeListenerIntegrationTests.MyApp.class,
-		properties = { "management.endpoints.web.exposure.include=*", "spring.application.name=foobar" })
+		properties = { "management.endpoints.web.exposure.include=*", "spring.application.name=foobar",
+			"management.endpoint.env.post.valid-keys-regex=bus.test.self" })
 @AutoConfigureTestRestTemplate
 public class EnvironmentChangeListenerIntegrationTests {
 
