@@ -80,6 +80,13 @@ public class AbstractMessageChannelBinderTests {
 		assertThat(convertedMap).containsEntry("routingKeyExpression", "'routing.key'");
 	}
 
+	@Test
+	void additionalConfigurationPropertiesDefaultToEmptyMap() throws Exception {
+		AbstractMessageChannelBinder<?, ?, ?> binder = createBinderInstance();
+
+		assertThat(binder.doGetAdditionalConfigurationProperties("input")).isNotNull().isEmpty();
+	}
+
 	@NotNull
 	private static AbstractMessageChannelBinder<?, ?, ?> createBinderInstance() throws Exception {
 		AbstractMessageChannelBinder<?, ?, ?> binder = new AbstractMessageChannelBinder<>(null, null) {
