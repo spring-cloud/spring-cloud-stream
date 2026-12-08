@@ -1105,6 +1105,52 @@ class KafkaBinderTests extends
 		testDlqGuts(false, null, 3, false, true);
 	}
 
+	// GH-3350: when publishing to the DLQ fails, the failure must reach the container so the
+	// record is redelivered instead of being treated as recovered.
+	@Test
+	void failedDlqPublicationCausesRedeliveryOfTheRecord() throws Exception {
+		KafkaBinderConfigurationProperties binderConfig = createConfigurationProperties();
+		// partition 99 does not exist, so the send to the DLQ fails
+		DlqPartitionFunction failingPartition = (group, rec, ex) -> 99;
+		AbstractKafkaTestBinder binder = getBinder(binderConfig, failingPartition, null);
+
+		ExtendedProducerProperties<KafkaProducerProperties> producerProperties = createProducerProperties();
+		DirectChannel moduleOutputChannel = createBindableChannel("output",
+				createProducerBindingProperties(producerProperties));
+
+		ExtendedConsumerProperties<KafkaConsumerProperties> consumerProperties = createConsumerProperties();
+		consumerProperties.setMaxAttempts(1);
+		consumerProperties.getExtension().setEnableDlq(true);
+		consumerProperties.getExtension().setAutoRebalanceEnabled(false);
+		consumerProperties.getExtension().getDlqProducerProperties().getConfiguration()
+				.put(ProducerConfig.MAX_BLOCK_MS_CONFIG, "500");
+		consumerProperties.populateBindingName("foobar");
+		DirectChannel moduleInputChannel = createBindableChannel("input",
+				createConsumerBindingProperties(consumerProperties));
+
+		FailingInvocationCountingMessageHandler handler = new FailingInvocationCountingMessageHandler();
+		moduleInputChannel.subscribe(handler);
+
+		String topic = "dlqPublicationFails." + System.currentTimeMillis() + ".0";
+		Binding<MessageChannel> producerBinding = binder.bindProducer(topic, moduleOutputChannel, producerProperties);
+		Binding<MessageChannel> consumerBinding = binder.bindConsumer(topic, "testGroup", moduleInputChannel,
+				consumerProperties);
+		try {
+			moduleOutputChannel.send(MessageBuilder.withPayload("test".getBytes()).build());
+
+			// A failed DLQ publication reaches the container, whose error handler redelivers the
+			// record (the default one a limited number of times). Before the fix the failure was
+			// swallowed, the record was considered recovered and was never redelivered, so the
+			// handler would have been invoked exactly once.
+			Awaitility.await().atMost(Duration.ofSeconds(60))
+					.until(() -> handler.getInvocationCount() > 1);
+		}
+		finally {
+			producerBinding.unbind();
+			consumerBinding.unbind();
+		}
+	}
+
 	@Test
 	void dlqTransactional() throws Exception {
 		testDlqGuts(false, null, 3, true, false);
