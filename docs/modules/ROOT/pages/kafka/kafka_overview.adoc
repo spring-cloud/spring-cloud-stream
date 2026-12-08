@@ -254,6 +254,9 @@ See <<kafka-dlq-processing>> processing for more information.
 Starting with version 2.0, messages sent to the DLQ topic are enhanced with the following headers: `x-original-topic`, `x-exception-message`, and `x-exception-stacktrace` as `byte[]`.
 By default, a failed record is sent to the same partition number in the DLQ topic as the original record.
 See <<dlq-partition-selection>> for how to change that behavior.
+If publishing to the DLQ topic fails (for example, the DLQ topic is unavailable), the failure is propagated to the listener container instead of being only logged, and the record is not acknowledged in the manual acknowledgment modes.
+The container's error handler then decides what happens next; the default one redelivers the record a limited number of times and then skips it.
+To keep redelivering until the DLQ is available, provide your own `CommonErrorHandler` through `commonErrorHandlerBeanName`.
 **Not allowed when `destinationIsPattern` is `true`.**
 +
 Default: `false`.
