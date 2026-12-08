@@ -16,6 +16,7 @@
 
 package org.springframework.cloud.stream.binder;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -650,14 +651,14 @@ public abstract class AbstractMessageChannelBinder<C extends ConsumerProperties,
 	}
 
 	/**
-	 * This method must be implemented by an individual binders to produce an
-	 * immutable version of additional configuration properties primarily for testing and diagnosing/debugging issues.
-	 * @return map pf additional configuration properties as key/vaalue.
+	 * Binders may override this method to expose an immutable view of additional
+	 * configuration properties of a consumer binding, primarily for testing and
+	 * diagnosing/debugging issues. The default implementation returns an empty map.
+	 * @param name the name of the consumer binding
+	 * @return map of additional configuration properties as key/value, never {@code null}
 	 */
 	protected Map<String, Object> doGetAdditionalConfigurationProperties(String name) {
-		logger.warn("This method must be implemented by an individual binders to produce " +
-			"an immutable version of additional configuration properties primarily for testing and diagnosing/debugging issues");
-		return null;
+		return Collections.emptyMap();
 	}
 
 	@Override
