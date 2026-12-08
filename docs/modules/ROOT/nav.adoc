@@ -85,6 +85,7 @@
 **** xref:kafka/kafka-streams-binder/state-cleanup.adoc[]
 **** xref:kafka/kafka-streams-binder/topology-visualization.adoc[]
 **** xref:kafka/kafka-streams-binder/event-type-based-routing-in-applications.adoc[]
+**** xref:kafka/kafka-streams-binder/record-interceptor.adoc[]
 **** xref:kafka/kafka-streams-binder/binding-visualization-and-control-in-binder.adoc[]
 **** xref:kafka/kafka-streams-binder/manually-starting-processors.adoc[]
 **** xref:kafka/kafka-streams-binder/manually-starting-processors-selectively.adoc[]
