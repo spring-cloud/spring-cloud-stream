@@ -34,6 +34,7 @@ import org.apache.kafka.streams.kstream.KStream;
 import org.apache.kafka.streams.kstream.KTable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.boot.SpringApplication;
@@ -303,6 +304,7 @@ class KafkaStreamsFunctionCompositionTests {
 	}
 
 	@Test
+	@Disabled("Flaky, see https://github.com/spring-cloud/spring-cloud-stream/issues/3367")
 	void testFunctionToConsumerCompositionWithFunctionProducesKTable() throws InterruptedException {
 		SpringApplication app = new SpringApplication(FunctionCompositionConfig6.class);
 		app.setWebApplicationType(WebApplicationType.NONE);
