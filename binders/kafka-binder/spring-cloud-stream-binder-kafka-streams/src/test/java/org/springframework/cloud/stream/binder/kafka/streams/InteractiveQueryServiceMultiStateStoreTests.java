@@ -95,7 +95,10 @@ class InteractiveQueryServiceMultiStateStoreTests {
 						"--spring.jmx.enabled=false",
 						"--spring.cloud.function.definition=app1",
 						"--spring.cloud.stream.function.bindings.app1-in-0=input1",
-						"--spring.cloud.stream.kafka.streams.binder.functions.app1.application-id=stateStoreTestApp1",
+						// own application.id per test: an app closed by another test does not leave the consumer
+						// group, so sharing the id would delay the partition assignment by the session timeout
+						"--spring.cloud.stream.kafka.streams.binder.functions.app1.application-id=stateStoreTestApp1-"
+								+ (shouldSetAppServerProperty ? "app-server" : "no-app-server"),
 						appServerArg,
 						"--spring.cloud.stream.kafka.streams.binder.brokers=" + embeddedKafka.getBrokersAsString())
 		) {

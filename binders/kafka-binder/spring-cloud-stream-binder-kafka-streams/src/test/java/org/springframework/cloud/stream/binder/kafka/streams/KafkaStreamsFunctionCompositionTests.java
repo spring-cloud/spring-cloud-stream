@@ -34,7 +34,6 @@ import org.apache.kafka.streams.kstream.KStream;
 import org.apache.kafka.streams.kstream.KTable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.boot.SpringApplication;
@@ -90,6 +89,10 @@ class KafkaStreamsFunctionCompositionTests {
 				"--server.port=0",
 				"--spring.jmx.enabled=false",
 				"--spring.cloud.function.definition=fooFunc|anotherFooFunc;anotherProcess",
+				// own application.ids: an app closed by another test does not leave the consumer group,
+				// so sharing the ids would delay the partition assignment by the session timeout
+				"--spring.cloud.stream.kafka.streams.binder.functions.fooFuncanotherFooFunc.applicationId=fn-composition-default-destination",
+				"--spring.cloud.stream.kafka.streams.binder.functions.anotherProcess.applicationId=fn-composition-default-destination-another",
 				"--spring.cloud.stream.kafka.streams.binder.configuration.commit.interval.ms=1000",
 				"--spring.cloud.stream.kafka.streams.binder.brokers=" + embeddedKafka.getBrokersAsString())) {
 
@@ -304,7 +307,6 @@ class KafkaStreamsFunctionCompositionTests {
 	}
 
 	@Test
-	@Disabled("Flaky, see https://github.com/spring-cloud/spring-cloud-stream/issues/3367")
 	void testFunctionToConsumerCompositionWithFunctionProducesKTable() throws InterruptedException {
 		SpringApplication app = new SpringApplication(FunctionCompositionConfig6.class);
 		app.setWebApplicationType(WebApplicationType.NONE);
@@ -313,6 +315,9 @@ class KafkaStreamsFunctionCompositionTests {
 				"--server.port=0",
 				"--spring.jmx.enabled=false",
 				"--spring.cloud.function.definition=fooFunc|anotherProcess",
+				// own application.id: an app closed by another test does not leave the consumer group,
+				// so sharing the id would delay the partition assignment by the session timeout
+				"--spring.cloud.stream.kafka.streams.binder.applicationId=fn-composition-function-produces-ktable",
 				"--spring.cloud.stream.bindings.fooFuncanotherProcess-in-0.destination=foo",
 				"--spring.cloud.stream.bindings.fooFuncanotherProcess-out-0.destination=bar",
 				"--spring.cloud.stream.kafka.streams.binder.configuration.commit.interval.ms=1000",
