@@ -24,22 +24,30 @@ import tools.jackson.databind.ObjectMapper;
 import jakarta.validation.constraints.NotNull;
 import org.junit.jupiter.api.Test;
 
+import org.springframework.beans.factory.DisposableBean;
 import org.springframework.cloud.stream.provisioning.ConsumerDestination;
 import org.springframework.cloud.stream.provisioning.ProducerDestination;
+import org.springframework.cloud.stream.provisioning.ProvisioningProvider;
+import org.springframework.context.Lifecycle;
 import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.expression.Expression;
 import org.springframework.expression.spel.standard.SpelExpressionParser;
+import org.springframework.integration.channel.DirectChannel;
 import org.springframework.integration.core.MessageProducer;
+import org.springframework.integration.endpoint.MessageProducerSupport;
+import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.MessageHandler;
 import org.springframework.util.ReflectionUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
 /**
  * Basic unit tests for {@link AbstractMessageChannelBinder}.
  *
  * @author Soby Chacko
+ * @author Seonwoo Jung
  */
 public class AbstractMessageChannelBinderTests {
 
@@ -80,6 +88,60 @@ public class AbstractMessageChannelBinderTests {
 		assertThat(convertedMap).containsEntry("routingKeyExpression", "'routing.key'");
 	}
 
+	@Test
+	void failedProducerBindReleasesHandlerAndErrorInfrastructure() throws Exception {
+		TrackingMessageHandler handler = new TrackingMessageHandler();
+		TestBinder binder = createTestBinder(handler, null);
+		ProducerProperties producerProperties = new ProducerProperties();
+		producerProperties.populateBindingName("output");
+		producerProperties.setErrorChannelEnabled(true);
+		String errorChannelName = binder.getBinderIdentity() + ".output.errors";
+
+		// neither a SubscribableChannel nor a FluxMessageChannel
+		MessageChannel outputChannel = (message, timeout) -> true;
+		assertThatExceptionOfType(IllegalStateException.class)
+			.isThrownBy(() -> binder.bindProducer("dest", outputChannel, producerProperties))
+			.withMessageContaining("No capable binding targets found");
+
+		assertThat(handler.started).isTrue();
+		assertThat(handler.isRunning()).isFalse();
+		assertThat(handler.destroyed).isTrue();
+		assertThat(binder.getApplicationContext().getBeanFactory().containsSingleton(errorChannelName)).isFalse();
+
+		TrackingMessageHandler secondHandler = new TrackingMessageHandler();
+		binder.producerMessageHandler = secondHandler;
+		DirectChannel validOutputChannel = new DirectChannel();
+		validOutputChannel.setBeanName("output");
+		Binding<MessageChannel> binding = binder.bindProducer("dest", validOutputChannel, producerProperties);
+		assertThat(secondHandler.isRunning()).isTrue();
+		binding.unbind();
+	}
+
+	@Test
+	void failedConsumerBindReleasesErrorInfrastructure() throws Exception {
+		TestBinder binder = createTestBinder(null, new IllegalStateException("endpoint failure"));
+		ConsumerProperties consumerProperties = new ConsumerProperties();
+		consumerProperties.populateBindingName("input");
+		String errorChannelName = binder.getBinderIdentity() + ".input.errors";
+
+		assertThatExceptionOfType(BinderException.class)
+			.isThrownBy(() -> binder.bindConsumer("dest", "group", new DirectChannel(), consumerProperties))
+			.withRootCauseInstanceOf(IllegalStateException.class);
+
+		assertThat(binder.registeredConsumerErrorChannel).isTrue();
+		assertThat(binder.getApplicationContext().containsBean(errorChannelName)).isFalse();
+	}
+
+	private static TestBinder createTestBinder(MessageHandler producerMessageHandler,
+			RuntimeException consumerEndpointFailure) throws Exception {
+		TestBinder binder = new TestBinder(producerMessageHandler, consumerEndpointFailure);
+		GenericApplicationContext applicationContext = new GenericApplicationContext();
+		applicationContext.refresh();
+		binder.setApplicationContext(applicationContext);
+		binder.onInit();
+		return binder;
+	}
+
 	@NotNull
 	private static AbstractMessageChannelBinder<?, ?, ?> createBinderInstance() throws Exception {
 		AbstractMessageChannelBinder<?, ?, ?> binder = new AbstractMessageChannelBinder<>(null, null) {
@@ -98,5 +160,107 @@ public class AbstractMessageChannelBinderTests {
 		binder.setApplicationContext(applicationContext);
 		binder.onInit();
 		return binder;
+	}
+	private static final class TestBinder extends AbstractMessageChannelBinder<ConsumerProperties, ProducerProperties,
+			ProvisioningProvider<ConsumerProperties, ProducerProperties>> {
+
+		private MessageHandler producerMessageHandler;
+
+		private final RuntimeException consumerEndpointFailure;
+
+		private boolean registeredConsumerErrorChannel;
+
+		TestBinder(MessageHandler producerMessageHandler, RuntimeException consumerEndpointFailure) {
+			super(null, new ProvisioningProvider<>() {
+
+				@Override
+				public ProducerDestination provisionProducerDestination(String name, ProducerProperties properties) {
+					return new TestDestination(name);
+				}
+
+				@Override
+				public ConsumerDestination provisionConsumerDestination(String name, String group,
+						ConsumerProperties properties) {
+					return new TestDestination(name);
+				}
+
+			});
+			this.producerMessageHandler = producerMessageHandler;
+			this.consumerEndpointFailure = consumerEndpointFailure;
+		}
+
+		@Override
+		protected MessageHandler createProducerMessageHandler(ProducerDestination destination,
+				ProducerProperties producerProperties, MessageChannel errorChannel) {
+			return this.producerMessageHandler;
+		}
+
+		@Override
+		protected MessageProducer createConsumerEndpoint(ConsumerDestination destination, String group,
+				ConsumerProperties properties) {
+			ErrorInfrastructure errorInfrastructure = registerErrorInfrastructure(destination, group, properties);
+			this.registeredConsumerErrorChannel = errorInfrastructure.getErrorChannel() != null
+					&& getApplicationContext().containsBean(errorsBaseName(destination, group, properties));
+			MessageProducerSupport endpoint = new MessageProducerSupport() {
+
+				@Override
+				protected void onInit() {
+					throw TestBinder.this.consumerEndpointFailure;
+				}
+
+			};
+			endpoint.setBeanFactory(getApplicationContext());
+			return endpoint;
+		}
+
+	}
+
+	private record TestDestination(String name) implements ProducerDestination, ConsumerDestination {
+
+		@Override
+		public String getName() {
+			return this.name;
+		}
+
+		@Override
+		public String getNameForPartition(int partition) {
+			return this.name;
+		}
+
+	}
+
+	private static final class TrackingMessageHandler implements MessageHandler, Lifecycle, DisposableBean {
+
+		private volatile boolean running;
+
+		private volatile boolean started;
+
+		private volatile boolean destroyed;
+
+		@Override
+		public void handleMessage(Message<?> message) {
+		}
+
+		@Override
+		public void start() {
+			this.running = true;
+			this.started = true;
+		}
+
+		@Override
+		public void stop() {
+			this.running = false;
+		}
+
+		@Override
+		public boolean isRunning() {
+			return this.running;
+		}
+
+		@Override
+		public void destroy() {
+			this.destroyed = true;
+		}
+
 	}
 }
