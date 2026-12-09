@@ -68,15 +68,19 @@ public class AckRemoteApplicationEvent extends RemoteApplicationEvent {
 
 	/**
 	 * Used by Jackson to set the remote class name of the event implementation. If the
-	 * implementing class is unknown to this app, set the event to
-	 * {@link UnknownRemoteApplicationEvent}.
+	 * implementing class is unknown to this app, or is not a
+	 * {@link RemoteApplicationEvent}, set the event to
+	 * {@link UnknownRemoteApplicationEvent}. The class is loaded without being
+	 * initialized, since its name comes from the bus message.
 	 * @param eventName the fq class name of the event implementation, not null
 	 */
 	@JsonProperty("event")
 	@SuppressWarnings("unchecked")
 	public void setEventName(String eventName) {
 		try {
-			this.event = (Class<? extends RemoteApplicationEvent>) Class.forName(eventName);
+			Class<?> type = Class.forName(eventName, false, AckRemoteApplicationEvent.class.getClassLoader());
+			this.event = RemoteApplicationEvent.class.isAssignableFrom(type)
+					? (Class<? extends RemoteApplicationEvent>) type : UnknownRemoteApplicationEvent.class;
 		}
 		catch (ClassNotFoundException e) {
 			this.event = UnknownRemoteApplicationEvent.class;
