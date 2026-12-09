@@ -16,11 +16,16 @@
 
 package org.springframework.cloud.bus;
 
+import org.apache.commons.logging.Log;
+import org.apache.commons.logging.LogFactory;
+
 import org.springframework.cloud.bus.event.RemoteApplicationEvent;
 import org.springframework.cloud.stream.function.StreamBridge;
 import org.springframework.messaging.support.MessageBuilder;
 
 public class StreamBusBridge implements BusBridge {
+
+	private static final Log log = LogFactory.getLog(StreamBusBridge.class);
 
 	private final StreamBridge streamBridge;
 
@@ -33,7 +38,9 @@ public class StreamBusBridge implements BusBridge {
 
 	public void send(RemoteApplicationEvent event) {
 		// TODO: configurable mimetype?
-		this.streamBridge.send(BusConstants.OUTPUT, MessageBuilder.withPayload(event).build());
+		if (!this.streamBridge.send(BusConstants.OUTPUT, MessageBuilder.withPayload(event).build())) {
+			log.warn("Failed to send event to the bus: " + event);
+		}
 	}
 
 }
