@@ -73,6 +73,19 @@ public class SubtypeModuleTests {
 	}
 
 	@Test
+	public void testMessageConverterReusesTheMapper() {
+		BusJacksonMessageConverter converter = new BusJacksonMessageConverter(null);
+		converter.afterPropertiesSet();
+		ObjectMapper mapper = converter.getObjectMapper();
+		assertThat(mapper).isNotNull();
+		for (int i = 0; i < 2; i++) {
+			converter.fromMessage(MessageBuilder.withPayload("{\"type\":\"TestRemoteApplicationEvent\"}").build(),
+					RemoteApplicationEvent.class);
+			assertThat(converter.getObjectMapper()).isSameAs(mapper);
+		}
+	}
+
+	@Test
 	public void testDeserializeWithMessageConverter() throws Exception {
 		BusJacksonMessageConverter converter = new BusJacksonMessageConverter(null);
 		converter.afterPropertiesSet();

@@ -97,6 +97,8 @@ class BusJacksonMessageConverter extends AbstractMessageConverter implements Ini
 
 	private final boolean mapperCreated;
 
+	private volatile ObjectMapper mapper;
+
 	private String[] packagesToScan = new String[] { DEFAULT_PACKAGE };
 
 	private BusJacksonMessageConverter() {
@@ -137,6 +139,10 @@ class BusJacksonMessageConverter extends AbstractMessageConverter implements Ini
 
 	/* for testing */ MapperBuilder getMapper() {
 		return this.mapperBuilder;
+	}
+
+	/* for testing */ ObjectMapper getObjectMapper() {
+		return this.mapper;
 	}
 
 	public void setPackagesToScan(String[] packagesToScan) {
@@ -180,7 +186,7 @@ class BusJacksonMessageConverter extends AbstractMessageConverter implements Ini
 
 	@Override
 	public Object convertFromInternal(Message<?> message, Class<?> targetClass, Object conversionHint) {
-		ObjectMapper mapper = this.mapperBuilder.build();
+		ObjectMapper mapper = this.mapper;
 		Object result = null;
 		try {
 			Object payload = message.getPayload();
@@ -218,6 +224,7 @@ class BusJacksonMessageConverter extends AbstractMessageConverter implements Ini
 	@Override
 	public void afterPropertiesSet() {
 		this.mapperBuilder.subtypeResolver().registerSubtypes(findSubTypes());
+		this.mapper = this.mapperBuilder.build();
 	}
 
 }
