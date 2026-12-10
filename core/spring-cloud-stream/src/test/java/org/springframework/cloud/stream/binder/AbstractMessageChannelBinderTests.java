@@ -19,6 +19,7 @@ package org.springframework.cloud.stream.binder;
 import java.lang.reflect.Field;
 import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import tools.jackson.databind.ObjectMapper;
 import jakarta.validation.constraints.NotNull;
@@ -38,6 +39,8 @@ import org.springframework.integration.endpoint.MessageProducerSupport;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
 import org.springframework.messaging.MessageHandler;
+import org.springframework.messaging.SubscribableChannel;
+import org.springframework.messaging.support.ExecutorSubscribableChannel;
 import org.springframework.util.ReflectionUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -139,6 +142,115 @@ public class AbstractMessageChannelBinderTests {
 		assertThat(binder.getApplicationContext().containsBean(errorChannelName)).isFalse();
 	}
 
+	@Test
+	void bindProducerAcceptsNonAbstractSubscribableChannel() throws Exception {
+		TrackingMessageHandler handler = new TrackingMessageHandler();
+		TestBinder binder = createTestBinder(handler, null);
+		ProducerProperties producerProperties = new ProducerProperties();
+		producerProperties.populateBindingName("output");
+
+		AtomicBoolean subscribed = new AtomicBoolean();
+		SubscribableChannel outputChannel = new SubscribableChannel() {
+
+			@Override
+			public boolean send(Message<?> message, long timeout) {
+				return true;
+			}
+
+			@Override
+			public boolean subscribe(MessageHandler messageHandler) {
+				subscribed.set(true);
+				return true;
+			}
+
+			@Override
+			public boolean unsubscribe(MessageHandler messageHandler) {
+				return true;
+			}
+
+		};
+
+		Binding<MessageChannel> binding = binder.bindProducer("dest", outputChannel, producerProperties);
+		assertThat(subscribed).isTrue();
+		assertThat(handler.isRunning()).isTrue();
+
+		binding.unbind();
+		assertThat(handler.isRunning()).isFalse();
+		assertThat(handler.destroyed).isTrue();
+	}
+
+	@Test
+	void bindProducerAttachesCompanionForAbstractMessageChannel() throws Exception {
+		TrackingMessageHandler handler = new TrackingMessageHandler();
+		TestBinder binder = createTestBinder(handler, null);
+		AtomicBoolean companionStarted = new AtomicBoolean();
+		AtomicBoolean companionStopped = new AtomicBoolean();
+		Lifecycle companion = new Lifecycle() {
+
+			private boolean running;
+
+			@Override
+			public void start() {
+				this.running = true;
+				companionStarted.set(true);
+			}
+
+			@Override
+			public void stop() {
+				this.running = false;
+				companionStopped.set(true);
+			}
+
+			@Override
+			public boolean isRunning() {
+				return this.running;
+			}
+
+		};
+		((GenericApplicationContext) binder.getApplicationContext()).registerBean("output_spca", Lifecycle.class,
+				() -> companion);
+
+		DirectChannel outputChannel = new DirectChannel();
+		outputChannel.setBeanName("output");
+		Binding<MessageChannel> binding = binder.bindProducer("dest", outputChannel, new ProducerProperties());
+
+		binding.start();
+		assertThat(companionStarted).isTrue();
+		binding.stop();
+		assertThat(companionStopped).isTrue();
+		binding.unbind();
+	}
+
+	@Test
+	void bindConsumerWithEmbeddedHeadersSupportsNonAbstractInterceptableChannel() throws Exception {
+		TestBinder binder = createTestBinder(null, null);
+		ConsumerProperties consumerProperties = new ConsumerProperties();
+		consumerProperties.setHeaderMode(HeaderMode.embeddedHeaders);
+
+		ExecutorSubscribableChannel inputChannel = new ExecutorSubscribableChannel();
+		Binding<MessageChannel> binding = binder.bindConsumer("dest", "group", inputChannel, consumerProperties);
+
+		assertThat(inputChannel.getInterceptors()).hasSize(1);
+		assertThat(binder.createConsumerEndpointCalled).isTrue();
+		binding.unbind();
+	}
+
+	@Test
+	void bindConsumerWithEmbeddedHeadersFailsEarlyForNonInterceptableChannel() throws Exception {
+		TestBinder binder = createTestBinder(null, null);
+		ConsumerProperties consumerProperties = new ConsumerProperties();
+		consumerProperties.setHeaderMode(HeaderMode.embeddedHeaders);
+
+		MessageChannel inputChannel = (message, timeout) -> true;
+		assertThatExceptionOfType(BinderException.class)
+			.isThrownBy(() -> binder.bindConsumer("dest", "group", inputChannel, consumerProperties))
+			.havingCause()
+			.isInstanceOf(IllegalStateException.class)
+			.withMessageContaining("InterceptableChannel");
+
+		assertThat(binder.createConsumerEndpointCalled).isFalse();
+	}
+
 	private static TestBinder createTestBinder(MessageHandler producerMessageHandler,
 			RuntimeException consumerEndpointFailure) throws Exception {
 		TestBinder binder = new TestBinder(producerMessageHandler, consumerEndpointFailure);
@@ -177,6 +289,8 @@ public class AbstractMessageChannelBinderTests {
 
 		private boolean registeredConsumerErrorChannel;
 
+		private boolean createConsumerEndpointCalled;
+
 		TestBinder(MessageHandler producerMessageHandler, RuntimeException consumerEndpointFailure) {
 			super(null, new ProvisioningProvider<>() {
 
@@ -205,6 +319,7 @@ public class AbstractMessageChannelBinderTests {
 		@Override
 		protected MessageProducer createConsumerEndpoint(ConsumerDestination destination, String group,
 				ConsumerProperties properties) {
+			this.createConsumerEndpointCalled = true;
 			ErrorInfrastructure errorInfrastructure = registerErrorInfrastructure(destination, group, properties);
 			this.registeredConsumerErrorChannel = errorInfrastructure.getErrorChannel() != null
 					&& getApplicationContext().containsBean(errorsBaseName(destination, group, properties));
@@ -212,7 +327,9 @@ public class AbstractMessageChannelBinderTests {
 
 				@Override
 				protected void onInit() {
-					throw TestBinder.this.consumerEndpointFailure;
+					if (TestBinder.this.consumerEndpointFailure != null) {
+						throw TestBinder.this.consumerEndpointFailure;
+					}
 				}
 
 			};

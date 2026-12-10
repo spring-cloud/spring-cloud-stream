@@ -76,6 +76,7 @@ import org.springframework.messaging.MessageHeaders;
 import org.springframework.messaging.SubscribableChannel;
 import org.springframework.messaging.support.ChannelInterceptor;
 import org.springframework.messaging.support.ErrorMessage;
+import org.springframework.messaging.support.InterceptableChannel;
 import org.springframework.integration.core.RecoveryCallback;
 import org.springframework.util.Assert;
 import org.springframework.util.CollectionUtils;
@@ -447,10 +448,14 @@ public abstract class AbstractMessageChannelBinder<C extends ConsumerProperties,
 			};
 
 			Lifecycle companion = null;
-			String outputChannelName = ((AbstractMessageChannel) outputChannel).getBeanName();
-			String companionLifecycleName = outputChannelName + "_spca";
-			if (this.getApplicationContext().containsBean(companionLifecycleName)) {
-				companion = this.getApplicationContext().getBean(companionLifecycleName, Lifecycle.class);
+			if (outputChannel instanceof AbstractMessageChannel abstractOutputChannel) {
+				String outputChannelName = abstractOutputChannel.getBeanName();
+				if (StringUtils.hasText(outputChannelName)) {
+					String companionLifecycleName = outputChannelName + "_spca";
+					if (this.getApplicationContext().containsBean(companionLifecycleName)) {
+						companion = this.getApplicationContext().getBean(companionLifecycleName, Lifecycle.class);
+					}
+				}
 			}
 			((DefaultBinding<?>) binding).setCompanion(companion);
 
@@ -818,8 +823,13 @@ public abstract class AbstractMessageChannelBinder<C extends ConsumerProperties,
 	}
 
 	private void enhanceMessageChannel(MessageChannel inputChannel) {
-		((AbstractMessageChannel) inputChannel).addInterceptor(0,
-				this.embeddedHeadersChannelInterceptor);
+		if (inputChannel instanceof InterceptableChannel interceptableChannel) {
+			interceptableChannel.addInterceptor(0, this.embeddedHeadersChannelInterceptor);
+		}
+		else {
+			throw new IllegalStateException("Channel of type '" + inputChannel.getClass().getName()
+					+ "' must implement InterceptableChannel when HeaderMode.embeddedHeaders is used");
+		}
 	}
 
 	/**
