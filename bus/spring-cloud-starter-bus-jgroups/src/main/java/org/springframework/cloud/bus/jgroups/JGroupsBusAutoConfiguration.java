@@ -22,6 +22,8 @@ import org.jgroups.JChannel;
 
 import tools.jackson.databind.ObjectMapper;
 
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -32,6 +34,7 @@ import org.springframework.cloud.bus.BusStreamAutoConfiguration;
 import org.springframework.cloud.bus.ConditionalOnBusEnabled;
 import org.springframework.cloud.bus.event.RemoteApplicationEvent;
 import org.springframework.context.annotation.Bean;
+import org.springframework.messaging.converter.MessageConverter;
 
 @AutoConfiguration(before = { BusStreamAutoConfiguration.class, BusAutoConfiguration.class })
 @ConditionalOnBusEnabled
@@ -48,8 +51,12 @@ public class JGroupsBusAutoConfiguration {
 	@Bean
 	@ConditionalOnMissingBean(BusBridge.class)
 	JGroupsBusBridge jGroupsBusBridge(JGroupsBusProperties properties, ObjectMapper objectMapper,
+			@Qualifier("busJsonConverter") ObjectProvider<MessageConverter> busJsonConverter,
 			Consumer<RemoteApplicationEvent> eventConsumer, JGroupsChannelFactory channelFactory) {
-		return new JGroupsBusBridge(properties, objectMapper, eventConsumer, channelFactory);
+		// The bus JSON converter registers the remote event subtypes (including those
+		// from @RemoteApplicationEventScan) that a regular ObjectMapper does not know.
+		return new JGroupsBusBridge(properties, objectMapper, busJsonConverter.getIfAvailable(), eventConsumer,
+				channelFactory);
 	}
 
 }
