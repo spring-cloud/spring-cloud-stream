@@ -18,7 +18,7 @@ package org.springframework.cloud.bus;
 
 import java.util.Map;
 
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.cloud.bus.event.AckRemoteApplicationEvent;
