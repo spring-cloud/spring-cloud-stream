@@ -82,7 +82,8 @@ public class AckRemoteApplicationEvent extends RemoteApplicationEvent {
 			this.event = RemoteApplicationEvent.class.isAssignableFrom(type)
 					? (Class<? extends RemoteApplicationEvent>) type : UnknownRemoteApplicationEvent.class;
 		}
-		catch (ClassNotFoundException e) {
+		catch (ClassNotFoundException | LinkageError e) {
+			// LinkageError: the class exists, but it or a type it needs cannot be loaded
 			this.event = UnknownRemoteApplicationEvent.class;
 		}
 	}
