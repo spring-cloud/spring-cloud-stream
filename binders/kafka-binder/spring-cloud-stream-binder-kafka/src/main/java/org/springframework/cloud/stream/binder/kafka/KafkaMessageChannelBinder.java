@@ -1519,7 +1519,11 @@ public class KafkaMessageChannelBinder extends
 			ConsumerDestination destination, String group,
 			ExtendedConsumerProperties<KafkaConsumerProperties> properties) {
 		if (properties.getExtension().isEnableDlq()) {
-			return getErrorMessageHandler(destination, group, properties);
+			MessageHandler dlqHandler = getErrorMessageHandler(destination, group, properties);
+			if (dlqHandler == null || isAutoCommitOnError(properties)) {
+				return dlqHandler;
+			}
+			return new PolledDlqErrorMessageHandler(dlqHandler);
 		}
 		final MessageHandler superHandler = super.getErrorMessageHandler(destination,
 				group, properties);
@@ -1846,6 +1850,46 @@ public class KafkaMessageChannelBinder extends
 				return toDisplayString(ObjectUtils.nullSafeToString(keyOrValue), 50);
 			}
 		}
+	}
+
+	/**
+	 * Error handler for polled consumers with a DLQ. If the record cannot be sent to the
+	 * DLQ, it is requeued. Otherwise the polled source rejects it, and for Kafka a reject
+	 * commits the offset of a record that is not in the DLQ.
+	 */
+	private static final class PolledDlqErrorMessageHandler implements MessageHandler, DisposableBean {
+
+		private final MessageHandler delegate;
+
+		private PolledDlqErrorMessageHandler(MessageHandler delegate) {
+			this.delegate = delegate;
+		}
+
+		@Override
+		public void handleMessage(Message<?> message) {
+			try {
+				this.delegate.handleMessage(message);
+			}
+			catch (RuntimeException ex) {
+				if (message.getPayload() instanceof MessagingException messagingException
+						&& messagingException.getFailedMessage() != null) {
+					AcknowledgmentCallback ack = StaticMessageHeaderAccessor
+						.getAcknowledgmentCallback(messagingException.getFailedMessage());
+					if (ack != null && ack.isAutoAck() && !ack.isAcknowledged()) {
+						ack.acknowledge(AcknowledgmentCallback.Status.REQUEUE);
+					}
+				}
+				throw ex;
+			}
+		}
+
+		@Override
+		public void destroy() throws Exception {
+			if (this.delegate instanceof DisposableBean disposableBean) {
+				disposableBean.destroy();
+			}
+		}
+
 	}
 
 	private final class DlqErrorMessageHandler implements MessageHandler, DisposableBean {
