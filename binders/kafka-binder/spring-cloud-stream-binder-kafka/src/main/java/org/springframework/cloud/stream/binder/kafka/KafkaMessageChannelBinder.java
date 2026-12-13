@@ -94,6 +94,7 @@ import org.springframework.cloud.stream.provisioning.ConsumerDestination;
 import org.springframework.cloud.stream.provisioning.ProducerDestination;
 import org.springframework.context.support.AbstractApplicationContext;
 import org.springframework.core.retry.RetryException;
+import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import org.springframework.expression.Expression;
 import org.springframework.expression.common.LiteralExpression;
 import org.springframework.expression.spel.standard.SpelExpressionParser;
@@ -248,6 +249,8 @@ public class KafkaMessageChannelBinder extends
 
 	private DlqDestinationResolver dlqDestinationResolver;
 
+	private boolean virtualThreads;
+
 	private final Map<ConsumerDestination, ContainerProperties.AckMode> ackModeInfo = new ConcurrentHashMap<>();
 
 	private final Map<ConsumerDestination, List<DlqErrorMessageHandler>> dlqErrorMessageHandlers = new ConcurrentHashMap<>();
@@ -365,6 +368,16 @@ public class KafkaMessageChannelBinder extends
 
 	public void setDlqDestinationResolver(DlqDestinationResolver dlqDestinationResolver) {
 		this.dlqDestinationResolver = dlqDestinationResolver;
+	}
+
+	/**
+	 * Set whether the listener containers of consumer bindings use virtual threads by
+	 * default. A binding can override this with the {@code virtualThreads} consumer property.
+	 * @param virtualThreads true to use virtual threads by default.
+	 * @since 5.1.1
+	 */
+	public void setVirtualThreads(boolean virtualThreads) {
+		this.virtualThreads = virtualThreads;
 	}
 
 	Map<String, TopicInformation> getTopicsInUse() {
@@ -743,6 +756,16 @@ public class KafkaMessageChannelBinder extends
 		Duration bindingAckTime = consumerExt.getAckTime();
 		if (bindingAckTime != null) {
 			messageListenerContainer.getContainerProperties().setAckTime(bindingAckTime.toMillis());
+		}
+
+		// GH-3378: virtual threads for the consumer threads of the container.
+		// Applied before the ListenerContainerCustomizer is invoked so that it can still replace the executor.
+		Boolean bindingVirtualThreads = consumerExt.getVirtualThreads();
+		if (bindingVirtualThreads != null ? bindingVirtualThreads : this.virtualThreads) {
+			SimpleAsyncTaskExecutor virtualThreadExecutor =
+					new SimpleAsyncTaskExecutor(destination.getName() + "." + consumerGroup + "-");
+			virtualThreadExecutor.setVirtualThreads(true);
+			messageListenerContainer.getContainerProperties().setListenerTaskExecutor(virtualThreadExecutor);
 		}
 
 		if (this.logger.isDebugEnabled()) {
