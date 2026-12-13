@@ -227,4 +227,18 @@ public abstract class AbstractBinder<T, C extends ConsumerProperties, P extends 
 		return rt;
 	}
 
+	/**
+	 * Build the retry template for a consumer binding (see
+	 * {@link #buildRetryTemplate(ConsumerProperties)}) and wrap it in a
+	 * {@link RateLimitAwareRetryTemplate}, so that a {@link RateLimitedException} thrown by the
+	 * listener delays and redelivers the message without counting the attempt and without
+	 * recovering it (e.g. to a DLQ).
+	 * @param properties The properties.
+	 * @return the rate-limit aware retry template
+	 * @since 5.1.1
+	 */
+	protected RetryTemplate buildRateLimitAwareRetryTemplate(ConsumerProperties properties) {
+		return new RateLimitAwareRetryTemplate(buildRetryTemplate(properties));
+	}
+
 }
