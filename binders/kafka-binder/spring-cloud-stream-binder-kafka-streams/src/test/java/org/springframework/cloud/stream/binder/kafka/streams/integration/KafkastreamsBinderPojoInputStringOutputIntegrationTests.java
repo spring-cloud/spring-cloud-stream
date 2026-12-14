@@ -23,6 +23,7 @@ import java.util.function.Function;
 import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.streams.KafkaStreams;
 import org.apache.kafka.streams.KeyValue;
 import org.apache.kafka.streams.kstream.Grouped;
 import org.apache.kafka.streams.kstream.KStream;
@@ -50,13 +51,14 @@ import org.springframework.kafka.test.context.EmbeddedKafka;
 import org.springframework.kafka.test.utils.KafkaTestUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 /**
  * @author Marius Bogoevici
  * @author Soby Chacko
  * @author Gary Russell
  */
-@EmbeddedKafka(topics = "counts-id")
+@EmbeddedKafka(topics = {"foos", "counts-id"})
 class KafkastreamsBinderPojoInputStringOutputIntegrationTests {
 
 	private static EmbeddedKafkaBroker embeddedKafka;
@@ -98,10 +100,15 @@ class KafkastreamsBinderPojoInputStringOutputIntegrationTests {
 				"--spring.cloud.stream.kafka.streams.binder.brokers="
 						+ embeddedKafka.getBrokersAsString());
 		try {
-			receiveAndValidateFoo(embeddedKafka);
-			// Assertions on StreamBuilderFactoryBean
 			StreamsBuilderFactoryBean streamsBuilderFactoryBean = context
 					.getBean("&stream-builder-process", StreamsBuilderFactoryBean.class);
+			// Make sure the Kafka Streams app has joined the group and has its partitions
+			// assigned before producing, instead of racing with the rebalance.
+			await().atMost(Duration.ofSeconds(60))
+					.until(() -> streamsBuilderFactoryBean.getKafkaStreams() != null
+							&& streamsBuilderFactoryBean.getKafkaStreams().state() == KafkaStreams.State.RUNNING);
+			receiveAndValidateFoo(embeddedKafka);
+			// Assertions on StreamBuilderFactoryBean
 			CleanupConfig cleanup = TestUtils.getPropertyValue(streamsBuilderFactoryBean,
 					"cleanupConfig", CleanupConfig.class);
 			assertThat(cleanup.cleanupOnStart()).isFalse();
