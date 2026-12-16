@@ -96,8 +96,9 @@ The number of messages in a batch is specified by the `batch-size` and `receive-
 
 IMPORTANT: Consumer-side batching is only supported with `container-type=simple` (the default).
 
-If you wish to examine headers of consumer-side batched messages, you should consume `Message<List<?>>`; the headers are a `List<Map<String, Object>>` in a header `AmqpInboundChannelAdapter.CONSOLIDATED_HEADERS`, with the headers for each payload element in the corresponding index.
-Again, here is a simple example:
+To read the headers of a consumer-side batch, consume a `Message<List<?>>` and look up `BinderHeaders.BATCH_HEADERS` (`scst_batchHeaders`).
+The header value is a `List<Map<String, Object>>` with one map at the corresponding index for each payload element.
+If your application previously read `AmqpInboundChannelAdapter.CONSOLIDATED_HEADERS` (`amqp_batchedHeaders`), update the lookup to `BinderHeaders.BATCH_HEADERS`.
 
 [source, java]
 ----
@@ -115,7 +116,7 @@ public class Application {
 			System.out.println("Received " + things.size());
 			@SuppressWarnings("unchecked")
 			List<Map<String, Object>> headers =
-					(List<Map<String, Object>>) msg.getHeaders().get(AmqpInboundChannelAdapter.CONSOLIDATED_HEADERS);
+					(List<Map<String, Object>>) msg.getHeaders().get(BinderHeaders.BATCH_HEADERS);
 			for (int i = 0; i < things.size(); i++) {
 				System.out.println(things.get(i) + " myHeader=" + headers.get(i).get("myHeader"));
 

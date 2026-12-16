@@ -16,10 +16,11 @@
 
 package org.springframework.cloud.stream.binder.rabbit.config;
 
-import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.springframework.cloud.function.context.config.MessageConverterHelper;
+import org.springframework.cloud.stream.binder.BinderHeaders;
 import org.springframework.messaging.Message;
 
 /**
@@ -32,11 +33,12 @@ public class DefaultMessageConverterHelper implements MessageConverterHelper {
 		return false;
 	}
 
+	@Override
 	public void postProcessBatchMessageOnFailure(Message<?> message, int index) {
 		AtomicInteger deliveryAttempt = (AtomicInteger) message.getHeaders().get("deliveryAttempt");
-		if (message.getHeaders().containsKey("amqp_batchedHeaders") && deliveryAttempt != null && deliveryAttempt.get() == 1) {
-			ArrayList<?> list = (ArrayList<?>) message.getHeaders().get("amqp_batchedHeaders");
-			list.remove(index);
+		if (deliveryAttempt != null && deliveryAttempt.get() == 1
+				&& message.getHeaders().get(BinderHeaders.BATCH_HEADERS) instanceof List<?> batchHeaders) {
+			batchHeaders.remove(index);
 		}
 	}
 }
