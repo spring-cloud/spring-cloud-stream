@@ -33,6 +33,12 @@ ListenerContainerCustomizer<AbstractMessageListenerContainer<?, ?>> customizer()
 With this, the default container behavior will be disabled and no retries will be attempted.
 As noted above, when enabling DLQ, the binder settings will have precedence.
 
+== Adding Application Headers to Dead-Letter Records
+
+With native Kafka record headers enabled, an application exception can implement `org.springframework.cloud.stream.binder.DlqHeadersProvider` and return a `Map<String, String>` from `getDlqHeaders()`.
+The binder uses the first provider it finds in the exception cause chain and writes its values as UTF-8 bytes to the dead-letter record.
+Existing record headers take precedence. The binder reserves the `x-original-` and `x-exception-` prefixes and the `spring_json_header_types` header.
+
 [[dlq-handling]]
 == Handling Records in a Dead-Letter Topic
 
