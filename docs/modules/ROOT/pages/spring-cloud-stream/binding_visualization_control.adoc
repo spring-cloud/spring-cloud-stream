@@ -128,6 +128,32 @@ curl -d '{"state":"RESUMED"}' -H "Content-Type: application/json" -X POST http:/
 NOTE: `PAUSED` and `RESUMED` work only when the corresponding binder and its underlying technology supports it. Otherwise, you see the warning message in the logs.
 Currently, only Kafka and https://github.com/SolaceProducts/solace-spring-cloud/tree/master/solace-spring-cloud-starters/solace-spring-cloud-stream-starter#consumer-bindings-pauseresume[Solace] binders supports the `PAUSED` and `RESUMED` states.
 
+[[binding-topology]]
+=== Binding Topology
+
+The `bindingstopology` actuator endpoint describes the event topology of the application in a machine-readable form, for tools and AI agents that inspect a running application.
+Enable it with `--management.endpoints.web.exposure.include=bindingstopology` and access `+http://<host>:<port>/actuator/bindingstopology+`.
+It returns one entry per binding, with the binding name, the direction (`input` or `output`), the destination, the consumer group, the binder name and type, the content type and the definition of the function the binding belongs to, as in the following example:
+
+[source,json]
+----
+[
+  {
+    "bindingName": "uppercase-in-0",
+    "direction": "input",
+    "destination": "orders",
+    "group": "pricing",
+    "binderName": "kafka",
+    "binderType": "kafka",
+    "contentType": "application/json",
+    "functionDefinition": "uppercase"
+  }
+]
+----
+
+The same information is available programmatically from `BindingsLifecycleController.queryTopology()`.
+The `SanitizingFunction` beans described below are applied to this endpoint as well.
+
 [[sanitize-sensitive-data]]
 === Sanitize Sensitive Data
 
