@@ -56,6 +56,9 @@ public class RateLimitAwareRetryTemplate extends RetryTemplate {
 	public RateLimitAwareRetryTemplate(RetryTemplate delegate) {
 		Assert.notNull(delegate, "'delegate' must not be null");
 		this.delegate = delegate;
+		// Mirror the delegate's policy and listener in the inherited fields for reflective inspection.
+		super.setRetryPolicy(delegate.getRetryPolicy());
+		super.setRetryListener(delegate.getRetryListener());
 	}
 
 	/**
