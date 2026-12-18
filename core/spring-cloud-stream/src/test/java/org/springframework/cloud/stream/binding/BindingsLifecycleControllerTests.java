@@ -22,16 +22,23 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.cloud.stream.binder.Binding;
+import org.springframework.cloud.stream.binder.DefaultBinding;
+import org.springframework.cloud.stream.config.BinderProperties;
+import org.springframework.cloud.stream.config.BindingProperties;
+import org.springframework.cloud.stream.config.BindingServiceProperties;
+import org.springframework.context.ApplicationContext;
 import org.springframework.expression.spel.standard.SpelExpressionParser;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 
 /**
  * Tests for {@link BindingsLifecycleController}.
  *
  * @author Oleg Zhurakousky
+ * @author Oleksii Fenin
  */
 class BindingsLifecycleControllerTests {
 
@@ -69,6 +76,51 @@ class BindingsLifecycleControllerTests {
 		Map<String, Object> extension = (Map<String, Object>) states.get(0).get("extension");
 		assertThat(extension.get("delayExpression")).isEqualTo("30000");
 		assertThat(extension.get("routingKeyExpression")).isEqualTo("headers['rk']");
+	}
+
+	@Test
+	void queryTopologyTakesDestinationGroupAndBinderTypeFromConfiguration() {
+		InputBindingLifecycle input = mock(InputBindingLifecycle.class);
+		OutputBindingLifecycle output = mock(OutputBindingLifecycle.class);
+		// named after the binding rather than the destination, as the Kafka Streams binder does
+		Binding<?> inputBinding = new DefaultBinding<>("process-in-0", "pricing", new Object(), null) {
+			@Override
+			public String getBinderName() {
+				return "west";
+			}
+
+			@Override
+			public String getBinderType() {
+				return "west";
+			}
+		};
+		Binding<?> outputBinding = new DefaultBinding<>("process-out-0", "application-id", new Object(), null);
+		ReflectionTestUtils.setField(input, "inputBindings", List.of(inputBinding));
+		ReflectionTestUtils.setField(output, "outputBindings", List.of(outputBinding));
+
+		BindingServiceProperties bindingServiceProperties = new BindingServiceProperties();
+		BindingProperties inputProperties = new BindingProperties();
+		inputProperties.setDestination("orders");
+		inputProperties.setGroup("pricing");
+		inputProperties.setContentType("text/plain");
+		BindingProperties outputProperties = new BindingProperties();
+		outputProperties.setDestination("totals");
+		bindingServiceProperties.setBindings(Map.of("process-in-0", inputProperties, "process-out-0", outputProperties));
+		BinderProperties west = new BinderProperties();
+		west.setType("kafka");
+		bindingServiceProperties.setBinders(Map.of("west", west));
+		ApplicationContext context = mock(ApplicationContext.class);
+		given(context.getBean(BindingServiceProperties.class)).willReturn(bindingServiceProperties);
+		given(context.getBeansOfType(Bindable.class, false, false)).willReturn(Map.of());
+
+		BindingsLifecycleController controller = new BindingsLifecycleController(List.of(input), List.of(output));
+		controller.setApplicationContext(context);
+
+		assertThat(controller.queryTopology()).containsExactly(
+				new BindingTopology("process-in-0", BindingTopology.INPUT, "orders", "pricing", "west", "kafka",
+						"text/plain", null),
+				new BindingTopology("process-out-0", BindingTopology.OUTPUT, "totals", null, null, null,
+						"application/json", null));
 	}
 
 	public static class Props {
