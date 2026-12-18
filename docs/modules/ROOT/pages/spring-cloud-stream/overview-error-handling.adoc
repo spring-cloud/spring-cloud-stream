@@ -208,3 +208,34 @@ the specific retry bean per binding.
 ----
 spring.cloud.stream.bindings.<foo>.consumer.retry-template-name=<your-retry-template-bean-name>
 ----
+
+[[rate-limit-back-off]]
+=== Backing Off on Rate Limits
+
+Functions that call rate-limited services (for example HTTP APIs that answer `429 Too Many Requests` with a `Retry-After` header)
+can throw `org.springframework.cloud.stream.binder.RateLimitedException` with the delay after which the call may succeed.
+The exception is also recognized when it is the cause of the exception that reaches the binder.
+
+[source,java]
+----
+@Bean
+public Consumer<Order> enrich(AiClient client) {
+    return order -> {
+        try {
+            client.enrich(order);
+        }
+        catch (TooManyRequestsException ex) {
+            throw new RateLimitedException(ex.getRetryAfter(), "Rate limited by AI service", ex);
+        }
+    };
+}
+----
+
+When binder retry is enabled (`maxAttempts` greater than 1, the default), the Kafka and RabbitMQ binders wait for the given delay
+on the listener thread and redeliver the message. The rate-limited attempt is not counted against `maxAttempts`
+and the message is not sent to the DLQ. Other exceptions keep the usual retry and DLQ behavior. This also applies
+when you provide your own `@StreamRetryTemplate`.
+
+NOTE: The listener thread is blocked while waiting. With the Kafka binder, keep the delay well below `max.poll.interval.ms`,
+otherwise the consumer is removed from the group and the record is redelivered after the rebalance.
+Rate-limit back-off does not apply when binder retry is disabled (`maxAttempts=1`), to batch listeners, or to transactional Kafka consumers.
