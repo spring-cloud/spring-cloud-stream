@@ -152,12 +152,6 @@ public abstract class AbstractMessageChannelBinder<C extends ConsumerProperties,
 		else {
 			this.objectMapper = new ObjectMapper();
 		}
-//		if (!CollectionUtils.isEmpty(this.getApplicationContext().getBeansOfType(ObjectMapper.class))) {
-//			this.objectMapper = this.getApplicationContext().getBean(ObjectMapper.class);
-//		}
-//		else {
-//
-//		}
 		SimpleModule module = new SimpleModule();
 		module.addSerializer(Expression.class, new ExpressionSerializer(Expression.class));
 		this.objectMapper = this.objectMapper.rebuild().addModule(module).build();
@@ -372,8 +366,8 @@ public abstract class AbstractMessageChannelBinder<C extends ConsumerProperties,
 		SendingHandler sendingHandler = null;
 		try {
 			if (producerProperties.isAutoStartup()
-				&& producerMessageHandler instanceof Lifecycle ProducerMessageHandlerWithLifeCycle) {
-				ProducerMessageHandlerWithLifeCycle.start();
+				&& producerMessageHandler instanceof Lifecycle producerMessageHandlerWithLifeCycle) {
+				producerMessageHandlerWithLifeCycle.start();
 			}
 			this.postProcessOutputChannel(outputChannel, producerProperties);
 
@@ -710,7 +704,7 @@ public abstract class AbstractMessageChannelBinder<C extends ConsumerProperties,
 				throw provisioningException;
 			}
 			else {
-				throw new BinderException("Exception thrown while starting consumer: ", e);
+				throw new BinderException("Exception thrown while starting consumer", e);
 			}
 		}
 	}
@@ -1005,7 +999,7 @@ public abstract class AbstractMessageChannelBinder<C extends ConsumerProperties,
 		}
 
 		if (binderProvidedErrorHandler != null && !userHandlerSubscribed) {
-			if (this.isSubscribable(binderErrorChannel) && !getApplicationContext().containsBean(errorMessageHandlerName)) {
+			if (this.hasNoSubscribers(binderErrorChannel) && !getApplicationContext().containsBean(errorMessageHandlerName)) {
 				MessageHandler h = binderProvidedErrorHandler;
 				((GenericApplicationContext) getApplicationContext()).registerBean(errorMessageHandlerName, MessageHandler.class, () -> h);
 				binderErrorChannel.subscribe(binderProvidedErrorHandler);
@@ -1020,7 +1014,7 @@ public abstract class AbstractMessageChannelBinder<C extends ConsumerProperties,
 		}
 
 		// Setup a bridge to global errorChannel to ensure logging of errors could be controlled via standard SI way
-		if (this.getApplicationContext().containsBean(IntegrationContextUtils.ERROR_CHANNEL_BEAN_NAME) && this.isSubscribable(binderErrorChannel)) {
+		if (this.getApplicationContext().containsBean(IntegrationContextUtils.ERROR_CHANNEL_BEAN_NAME) && this.hasNoSubscribers(binderErrorChannel)) {
 			String errorBridgeHandlerName = getErrorBridgeName(destination, group, consumerProperties);
 			if (!getApplicationContext().containsBean(errorBridgeHandlerName)) {
 				SubscribableChannel globalErrorChannel = this.getApplicationContext().getBean(IntegrationContextUtils.ERROR_CHANNEL_BEAN_NAME, SubscribableChannel.class);
@@ -1033,7 +1027,7 @@ public abstract class AbstractMessageChannelBinder<C extends ConsumerProperties,
 		return new ErrorInfrastructure(binderErrorChannel, recoverer, binderProvidedErrorHandler);
 	}
 
-	private boolean isSubscribable(SubscribableChannel errorChannel) {
+	private boolean hasNoSubscribers(SubscribableChannel errorChannel) {
 		if (errorChannel instanceof PublishSubscribeChannel) {
 			return true;
 		}
@@ -1210,7 +1204,7 @@ public abstract class AbstractMessageChannelBinder<C extends ConsumerProperties,
 			catch (Exception e) {
 				logger.warn("Failed while publishing event " + event + ". "
 						+ "From the framework perspective this is harmless and typically "
-						+ "happens when use implement custom ApplicationListener");
+						+ "happens when you implement a custom ApplicationListener");
 				logger.debug(e);
 			}
 		}
