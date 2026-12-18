@@ -37,7 +37,6 @@ import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.beans.factory.support.DefaultSingletonBeanRegistry;
 import org.springframework.cloud.function.context.FunctionCatalog;
-import org.springframework.cloud.function.context.catalog.SimpleFunctionRegistry.FunctionInvocationWrapper;
 import org.springframework.cloud.stream.config.BindingProperties;
 import org.springframework.cloud.stream.config.BindingServiceProperties;
 import org.springframework.cloud.stream.config.ConsumerEndpointCustomizer;
@@ -958,20 +957,6 @@ public abstract class AbstractMessageChannelBinder<C extends ConsumerProperties,
 
 		ErrorMessageStrategy errorMessageStrategy = getErrorMessageStrategy();
 		String errorChannelName = errorsBaseName(destination, group, consumerProperties);
-		BindingServiceProperties bsp = this.getBindingServiceProperties();
-		FunctionInvocationWrapper userErrorHandler = null;
-		String errorHandlerDefinition = null;
-		if (bsp != null && StringUtils.hasText(consumerProperties.getBindingName())) {
-			BindingProperties bp = bsp.getBindingProperties(consumerProperties.getBindingName());
-			errorHandlerDefinition = bp.getErrorHandlerDefinition();
-			FunctionCatalog catalog = getApplicationContext().getBean(FunctionCatalog.class);
-			if (StringUtils.hasText(errorHandlerDefinition)) {
-				userErrorHandler = catalog.lookup(errorHandlerDefinition);
-				if (!(userErrorHandler != null && userErrorHandler.getFunctionDefinition().equals(errorHandlerDefinition))) {
-					userErrorHandler = null;
-				}
-			}
-		}
 
 		AbstractSubscribableChannel binderErrorChannel;
 		if (this.getApplicationContext().containsBean(errorChannelName)) {
