@@ -113,6 +113,8 @@ import org.springframework.expression.Expression;
 import org.springframework.expression.common.LiteralExpression;
 import org.springframework.expression.spel.standard.SpelExpressionParser;
 import org.springframework.integration.IntegrationMessageHeaderAccessor;
+import org.springframework.integration.StaticMessageHeaderAccessor;
+import org.springframework.integration.acks.AcknowledgmentCallback;
 import org.springframework.integration.channel.DirectChannel;
 import org.springframework.integration.channel.QueueChannel;
 import org.springframework.integration.context.IntegrationContextUtils;
@@ -3773,6 +3775,113 @@ class KafkaBinderTests extends
 		assertThat(deadLetter.value()).isEqualTo("testPollableDLQ");
 		binding.unbind();
 		consumer.close();
+	}
+
+	// When publishing to the DLQ fails, a polled record must be requeued. Before, it was
+	// rejected, which commits its offset, so the record was lost.
+	@SuppressWarnings({ "rawtypes", "unchecked" })
+	@Test
+	void polledConsumerRequeuesWhenDlqPublicationFails() throws Exception {
+		// partition 99 does not exist, so the send to the DLQ fails
+		DlqPartitionFunction failingPartition = (group, rec, ex) -> 99;
+		KafkaTestBinder binder = getBinder(createConfigurationProperties(), failingPartition, null);
+		PollableSource<MessageHandler> inboundBindTarget = new DefaultPollableMessageSource(
+				this.messageConverter);
+		ExtendedConsumerProperties<KafkaConsumerProperties> properties = createConsumerProperties();
+		properties.getExtension().setPollTimeout(1);
+		properties.setMaxAttempts(1);
+		properties.getExtension().setEnableDlq(true);
+		properties.getExtension().getDlqProducerProperties().getConfiguration()
+				.put(ProducerConfig.MAX_BLOCK_MS_CONFIG, "500");
+		Binding<PollableSource<MessageHandler>> binding = binder.bindPollableConsumer(
+				"pollableDlqFails", "group-pcDlqFails", inboundBindTarget, properties);
+		Map<String, Object> producerProps = KafkaTestUtils.producerProps(embeddedKafka);
+		var template = new KafkaTemplate(new DefaultKafkaProducerFactory<>(producerProps));
+		template.send("pollableDlqFails", "testPollableDlqFails");
+		try {
+			boolean failed = false;
+			long deadline = System.currentTimeMillis() + 10_000;
+			while (!failed && System.currentTimeMillis() < deadline) {
+				try {
+					if (!inboundBindTarget.poll(m -> {
+						throw new RuntimeException("test DLQ fails");
+					})) {
+						Thread.sleep(50);
+					}
+				}
+				catch (MessageHandlingException e) {
+					assertThat(e).hasRootCauseInstanceOf(org.apache.kafka.common.errors.TimeoutException.class);
+					failed = true;
+				}
+			}
+			assertThat(failed).isTrue();
+
+			AtomicReference<Object> payload = new AtomicReference<>();
+			boolean polled = false;
+			deadline = System.currentTimeMillis() + 10_000;
+			while (!polled && System.currentTimeMillis() < deadline) {
+				polled = inboundBindTarget.poll(m -> payload.set(m.getPayload()));
+				if (!polled) {
+					Thread.sleep(50);
+				}
+			}
+			assertThat(polled).isTrue();
+			assertThat(payload.get()).isEqualTo("testPollableDlqFails".getBytes());
+		}
+		finally {
+			binding.unbind();
+		}
+	}
+
+	// With manual acknowledgment (noAutoAck), the application keeps the callback, even when
+	// publishing to the DLQ fails.
+	@SuppressWarnings({ "rawtypes", "unchecked" })
+	@Test
+	void polledConsumerKeepsManualAckWhenDlqPublicationFails() throws Exception {
+		// partition 99 does not exist, so the send to the DLQ fails
+		DlqPartitionFunction failingPartition = (group, rec, ex) -> 99;
+		KafkaTestBinder binder = getBinder(createConfigurationProperties(), failingPartition, null);
+		PollableSource<MessageHandler> inboundBindTarget = new DefaultPollableMessageSource(
+				this.messageConverter);
+		ExtendedConsumerProperties<KafkaConsumerProperties> properties = createConsumerProperties();
+		properties.getExtension().setPollTimeout(1);
+		properties.setMaxAttempts(1);
+		properties.getExtension().setEnableDlq(true);
+		properties.getExtension().getDlqProducerProperties().getConfiguration()
+				.put(ProducerConfig.MAX_BLOCK_MS_CONFIG, "500");
+		Binding<PollableSource<MessageHandler>> binding = binder.bindPollableConsumer(
+				"pollableDlqFailsManual", "group-pcDlqFailsManual", inboundBindTarget, properties);
+		Map<String, Object> producerProps = KafkaTestUtils.producerProps(embeddedKafka);
+		var template = new KafkaTemplate(new DefaultKafkaProducerFactory<>(producerProps));
+		template.send("pollableDlqFailsManual", "testPollableDlqFailsManual");
+		AtomicReference<AcknowledgmentCallback> callback = new AtomicReference<>();
+		try {
+			boolean failed = false;
+			long deadline = System.currentTimeMillis() + 10_000;
+			while (!failed && System.currentTimeMillis() < deadline) {
+				try {
+					if (!inboundBindTarget.poll(m -> {
+						AcknowledgmentCallback cb = StaticMessageHeaderAccessor.getAcknowledgmentCallback(m);
+						cb.noAutoAck();
+						callback.set(cb);
+						throw new RuntimeException("test DLQ fails");
+					})) {
+						Thread.sleep(50);
+					}
+				}
+				catch (MessageHandlingException e) {
+					assertThat(e).hasRootCauseInstanceOf(org.apache.kafka.common.errors.TimeoutException.class);
+					failed = true;
+				}
+			}
+			assertThat(failed).isTrue();
+			assertThat(callback.get()).isNotNull();
+			assertThat(callback.get().isAcknowledged()).isFalse();
+			callback.get().acknowledge(AcknowledgmentCallback.Status.REQUEUE);
+		}
+		finally {
+			binding.unbind();
+		}
 	}
 
 	@SuppressWarnings({ "rawtypes", "unchecked" })
