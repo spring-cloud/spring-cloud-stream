@@ -207,16 +207,23 @@ public abstract class AbstractBinder<T, C extends ConsumerProperties, P extends 
 					nonRetryableExceptions.add(exceptionClass);
 				}
 			}
-			RetryPolicy retryPolicy =
+			RetryPolicy.Builder retryPolicy =
 				RetryPolicy.builder()
 					.maxRetries(Math.max(0, properties.getMaxAttempts() - 1))
 					.delay(Duration.ofMillis(properties.getBackOffInitialInterval()))
 					.multiplier(properties.getBackOffMultiplier())
 					.maxDelay(Duration.ofMillis(properties.getBackOffMaxInterval()))
-					.includes(retryableExceptions)
-					.excludes(nonRetryableExceptions)
-				.build();
-			rt.setRetryPolicy(retryPolicy);
+					.excludes(nonRetryableExceptions);
+			// With includes, only matching exceptions are retried
+			if (!properties.isDefaultRetryable() && !retryableExceptionMapping.isEmpty()) {
+				if (retryableExceptions.isEmpty()) {
+					retryPolicy.predicate(ex -> false);
+				}
+				else {
+					retryPolicy.includes(retryableExceptions);
+				}
+			}
+			rt.setRetryPolicy(retryPolicy.build());
 		}
 		else {
 			rt = StringUtils.hasText(properties.getRetryTemplateName())
