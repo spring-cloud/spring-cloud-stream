@@ -25,6 +25,7 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.time.Duration;
@@ -65,6 +66,7 @@ import org.springframework.cloud.stream.binder.AbstractMessageChannelBinder;
 import org.springframework.cloud.stream.binder.BinderHeaders;
 import org.springframework.cloud.stream.binder.BinderSpecificPropertiesProvider;
 import org.springframework.cloud.stream.binder.DefaultPollableMessageSource;
+import org.springframework.cloud.stream.binder.DlqHeadersProvider;
 import org.springframework.cloud.stream.binder.EmbeddedHeaderUtils;
 import org.springframework.cloud.stream.binder.ExtendedConsumerProperties;
 import org.springframework.cloud.stream.binder.ExtendedProducerProperties;
@@ -1405,6 +1407,7 @@ public class KafkaMessageChannelBinder extends
 				kafkaHeaders.add(new RecordHeader(X_EXCEPTION_STACKTRACE,
 						getStackTraceAsString(throwable)
 								.getBytes(StandardCharsets.UTF_8)));
+				addDlqHeaders(kafkaHeaders, throwable);
 			}
 			else if (HeaderMode.embeddedHeaders.equals(headerMode)) {
 				try {
@@ -1467,6 +1470,22 @@ public class KafkaMessageChannelBinder extends
 		else {
 			dlqSender.sendToDlq(recordToSend.get(), kafkaHeaders, dlqName, group, throwable,
 					determinDlqPartitionFunction(properties.getExtension().getDlqPartitions()), headers, this.ackModeInfo.get(destination));
+		}
+	}
+
+	private static void addDlqHeaders(Headers headers, Throwable exception) {
+		Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+		for (Throwable cause = exception; cause != null && visited.add(cause); cause = cause.getCause()) {
+			if (cause instanceof DlqHeadersProvider provider) {
+				provider.getDlqHeaders().forEach((name, value) -> {
+					if (StringUtils.hasText(name) && value != null && !name.startsWith("x-original-")
+							&& !name.startsWith("x-exception-") && !BinderHeaderMapper.JSON_TYPES.equals(name)
+							&& headers.lastHeader(name) == null) {
+						headers.add(name, value.getBytes(StandardCharsets.UTF_8));
+					}
+				});
+				return;
+			}
 		}
 	}
 
