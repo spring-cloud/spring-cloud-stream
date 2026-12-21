@@ -435,6 +435,32 @@ public class KafkaMessageChannelBinder extends
 				? transMan.getProducerFactory()
 				: getProducerFactory(null, producerProperties, destination.getName() + ".producer",
 				destination.getName());
+		try {
+			return doCreateProducerMessageHandler(destination, producerProperties, channel,
+					errorChannel, transMan, producerFB);
+		}
+		catch (Exception | Error ex) {
+			if (transMan == null && producerFB instanceof DisposableBean disposableProducerFactory) {
+				// The factory was created for this binding only and no handler took
+				// ownership of it, so destroy it here; otherwise the producer it
+				// created for the partition lookup stays open and every binding
+				// retry leaks another one (gh-3392).
+				try {
+					disposableProducerFactory.destroy();
+				}
+				catch (Exception destroyEx) {
+					ex.addSuppressed(destroyEx);
+				}
+			}
+			throw ex;
+		}
+	}
+
+	private MessageHandler doCreateProducerMessageHandler(final ProducerDestination destination,
+			ExtendedProducerProperties<KafkaProducerProperties> producerProperties,
+			MessageChannel channel, MessageChannel errorChannel,
+			KafkaAwareTransactionManager<byte[], byte[]> transMan,
+			ProducerFactory<byte[], byte[]> producerFB) throws Exception {
 		Collection<PartitionInfo> partitions = provisioningProvider.getPartitionInfoForProducer(
 				destination.getName(), producerFB, producerProperties);
 		this.topicsInUse.put(destination.getName(),
