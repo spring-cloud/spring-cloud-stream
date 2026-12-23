@@ -29,6 +29,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.cloud.function.context.config.MessageConverterHelper;
 import org.springframework.cloud.function.json.JacksonMapper;
+import org.springframework.cloud.stream.binder.BinderHeaders;
 import org.springframework.cloud.stream.binder.test.InputDestination;
 import org.springframework.cloud.stream.binder.test.OutputDestination;
 import org.springframework.cloud.stream.binder.test.TestChannelBinder;
@@ -72,7 +73,7 @@ public class FunctionBatchingConversionTests {
 					}
 
 					var message = MessageBuilder.withPayload(payloads)
-							.setHeader("amqp_batchedHeaders", amqpBatchHeaders)
+							.setHeader(BinderHeaders.BATCH_HEADERS, amqpBatchHeaders)
 							.setHeader("deliveryAttempt", new AtomicInteger(1)).build();
 					inputDestination.send(message);
 
@@ -81,12 +82,12 @@ public class FunctionBatchingConversionTests {
 					List<?> resultPayloads = mapper.fromJson(resultMessage.getPayload(), List.class);
 					assertThat(resultPayloads).hasSize(3);
 
-					List<Map<String, String>> amqpBatchedHeaders = (List<Map<String, String>>) resultMessage
-							.getHeaders().get("amqp_batchedHeaders");
-					assertThat(amqpBatchedHeaders).hasSize(resultPayloads.size());
-					assertThat(amqpBatchedHeaders.get(0).get("index")).isEqualTo("1");
-					assertThat(amqpBatchedHeaders.get(1).get("index")).isEqualTo("2");
-					assertThat(amqpBatchedHeaders.get(2).get("index")).isEqualTo("3");
+					List<Map<String, String>> batchedHeaders = (List<Map<String, String>>) resultMessage
+							.getHeaders().get(BinderHeaders.BATCH_HEADERS);
+					assertThat(batchedHeaders).hasSize(resultPayloads.size());
+					assertThat(batchedHeaders.get(0).get("index")).isEqualTo("1");
+					assertThat(batchedHeaders.get(1).get("index")).isEqualTo("2");
+					assertThat(batchedHeaders.get(2).get("index")).isEqualTo("3");
 
 					context.stop();
 				});
@@ -117,7 +118,7 @@ public class FunctionBatchingConversionTests {
 					}
 
 					var message = MessageBuilder.withPayload(payloads)
-							.setHeader("amqp_batchedHeaders", amqpBatchHeaders)
+							.setHeader(BinderHeaders.BATCH_HEADERS, amqpBatchHeaders)
 							.setHeader("deliveryAttempt", new AtomicInteger(1)).build();
 					inputDestination.send(message);
 					TestChannelBinder binder = context.getBean(TestChannelBinder.class);
