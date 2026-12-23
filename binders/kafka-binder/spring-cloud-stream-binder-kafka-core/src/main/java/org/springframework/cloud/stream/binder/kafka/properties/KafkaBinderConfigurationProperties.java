@@ -768,8 +768,16 @@ public class KafkaBinderConfigurationProperties {
 
 	public static class Metrics {
 		/**
+		 * When set to true, the offset lag metrics feature is enabled (default: true).
+		 * When set to false, offset lag metrics are completely disabled, preventing gauge
+		 * registration, scheduler creation, and metadata consumer creation.
+		 */
+		private boolean offsetLagMetricsEnabled = true;
+
+		/**
 		 * When set to true, the offset lag metric of each consumer topic is computed whenever the metric is queried (default: true).
 		 * When set to false only the periodically calculated offset lag is used.
+		 * Only applies when {@link #offsetLagMetricsEnabled} is enabled.
 		 * See {@link #offsetLagMetricsInterval} for more information.
 		 */
 		private boolean defaultOffsetLagMetricsEnabled = true;
@@ -777,8 +785,17 @@ public class KafkaBinderConfigurationProperties {
 		/**
 		 * The interval in which the offset lag for each consumer topic is computed (default: 60 seconds).
 		 * This value is used whenever {@link #defaultOffsetLagMetricsEnabled} is disabled or its computation is taking too long.
+		 * Only applies when {@link #offsetLagMetricsEnabled} is enabled.
 		 */
 		private Duration offsetLagMetricsInterval = Duration.ofSeconds(60);
+
+		public boolean isOffsetLagMetricsEnabled() {
+			return offsetLagMetricsEnabled;
+		}
+
+		public void setOffsetLagMetricsEnabled(boolean offsetLagMetricsEnabled) {
+			this.offsetLagMetricsEnabled = offsetLagMetricsEnabled;
+		}
 
 		public boolean isDefaultOffsetLagMetricsEnabled() {
 			return defaultOffsetLagMetricsEnabled;
