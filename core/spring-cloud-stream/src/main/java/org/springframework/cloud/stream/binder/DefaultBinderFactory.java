@@ -55,6 +55,7 @@ import org.springframework.core.convert.converter.Converter;
 import org.springframework.core.convert.support.GenericConversionService;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.MapPropertySource;
+import org.springframework.core.io.DefaultResourceLoader;
 import org.springframework.core.io.UrlResource;
 import org.springframework.core.io.support.PropertiesLoaderUtils;
 import org.springframework.integration.channel.FluxMessageChannel;
@@ -495,7 +496,7 @@ public class DefaultBinderFactory implements BinderFactory, DisposableBean, Appl
 		ConfigurableEnvironment environment = this.context != null
 				? this.context.getEnvironment() : null;
 		if (useApplicationContextAsParent) {
-			binderProducingContext.setParent(this.context);
+			attachParentContext(binderProducingContext);
 		}
 		else if (this.context != null) {
 			binderProducingContext.addApplicationListener(new ApplicationListener<>() {
@@ -625,7 +626,7 @@ public class DefaultBinderFactory implements BinderFactory, DisposableBean, Appl
 		boolean useApplicationContextAsParent = binderProperties.isEmpty() && this.context != null;
 		ConfigurableEnvironment environment = this.context != null ? this.context.getEnvironment() : null;
 		if (useApplicationContextAsParent) {
-			binderContext.setParent(this.context);
+			attachParentContext(binderContext);
 		}
 		else if (this.context != null) {
 			binderContext.addApplicationListener(event -> {
@@ -657,6 +658,13 @@ public class DefaultBinderFactory implements BinderFactory, DisposableBean, Appl
 		if (environment != null && !useApplicationContextAsParent) {
 			InitializerWithOuterContext initializer = new InitializerWithOuterContext(this.context);
 			initializer.initialize(binderProducingContext);
+		}
+	}
+
+	private void attachParentContext(ConfigurableApplicationContext binderContext) {
+		binderContext.setParent(this.context);
+		if (this.context instanceof DefaultResourceLoader parentResourceLoader) {
+			parentResourceLoader.getProtocolResolvers().forEach(binderContext::addProtocolResolver);
 		}
 	}
 

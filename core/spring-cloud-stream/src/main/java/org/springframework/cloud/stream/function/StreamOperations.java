@@ -107,4 +107,33 @@ public interface StreamOperations {
 	 */
 	boolean send(String bindingName, @Nullable String binderName, Object data, MimeType outputContentType);
 
+	/**
+	 * Sends 'data' to an existing output binding identified by 'bindingName'. Unlike
+	 * {@link #send(String, Object)}, the name is never treated as a dynamic destination:
+	 * it must refer to a binding that is already known (declared by a function or
+	 * supplier, or configured via 'spring.cloud.stream.bindings.&lt;bindingName&gt;.*'
+	 * properties). The message goes to whatever destination that binding is configured
+	 * with, using the binding's content type (or 'application/json' if none is set).
+	 *
+	 * @param bindingName the name of an existing output binding (not the name of its destination)
+	 * @param data the data to send
+	 * @return true if data was sent successfully, otherwise false or throws an exception.
+	 * @throws IllegalArgumentException if there is no binding with the given name
+	 * @since 5.1.0
+	 */
+	boolean sendToBinding(String bindingName, Object data);
+
+	/**
+	 * Same as {@link #sendToBinding(String, Object)} but uses the content type specified by the
+	 * 'outputContentType' argument to deal with output type conversion (if necessary).
+	 *
+	 * @param bindingName the name of an existing output binding (not the name of its destination)
+	 * @param data the data to send
+	 * @param outputContentType content type to be used to deal with output type conversion
+	 * @return true if data was sent successfully, otherwise false or throws an exception.
+	 * @throws IllegalArgumentException if there is no binding with the given name
+	 * @since 5.1.0
+	 */
+	boolean sendToBinding(String bindingName, Object data, MimeType outputContentType);
+
 }

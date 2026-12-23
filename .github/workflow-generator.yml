@@ -1,6 +1,9 @@
 workflow:
   generator:
     project:
+      maven-central:
+        blackhole: true
+        mirror: true
       java:
         versions:
           primary: 17
@@ -15,3 +18,4 @@ workflow:
           env:
             COMMERCIAL_REPO_USERNAME: secrets.COMMERCIAL_ARTIFACTORY_USERNAME
             COMMERCIAL_REPO_PASSWORD: secrets.COMMERCIAL_ARTIFACTORY_PASSWORD
+            GH_ACTIONS_REPO_TOKEN: secrets.GH_ACTIONS_REPO_TOKEN

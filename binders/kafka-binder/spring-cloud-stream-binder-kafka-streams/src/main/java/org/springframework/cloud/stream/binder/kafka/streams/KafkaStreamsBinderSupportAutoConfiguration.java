@@ -64,6 +64,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.MapPropertySource;
+import org.springframework.core.env.MutablePropertySources;
 import org.springframework.integration.context.IntegrationContextUtils;
 import org.springframework.integration.support.utils.IntegrationUtils;
 import org.springframework.kafka.config.KafkaStreamsConfiguration;
@@ -118,11 +119,15 @@ public class KafkaStreamsBinderSupportAutoConfiguration {
 					|| binderType.equals(GLOBALKTABLE_BINDER_TYPE))) {
 				Map<String, Object> binderProperties = new HashMap<>();
 				this.flatten(null, binderConfiguration.getProperties(), binderProperties);
-				environment.getPropertySources().addFirst(
+				// Bind from a copy of the property sources that also contains the properties of this binder only.
+				// The shared environment must not be modified, otherwise the properties of one binder
+				// would leak into the other binders and into the application level configuration (GH-3068).
+				MutablePropertySources binderPropertySources = new MutablePropertySources(environment.getPropertySources());
+				binderPropertySources.addFirst(
 						new MapPropertySource(entry.getKey() + "-kafkaStreamsBinderEnv", binderProperties));
 
-				Binder binder = new Binder(ConfigurationPropertySources.get(environment),
-						new PropertySourcesPlaceholdersResolver(environment),
+				Binder binder = new Binder(ConfigurationPropertySources.from(binderPropertySources),
+						new PropertySourcesPlaceholdersResolver(binderPropertySources),
 						IntegrationUtils.getConversionService(context.getBeanFactory()), null);
 				final Constructor<KafkaStreamsBinderConfigurationProperties> kafkaStreamsBinderConfigurationPropertiesConstructor =
 						ReflectionUtils.accessibleConstructor(KafkaStreamsBinderConfigurationProperties.class, KafkaProperties.class, ObjectProvider.class);

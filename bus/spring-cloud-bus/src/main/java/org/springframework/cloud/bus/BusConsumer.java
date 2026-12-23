@@ -74,7 +74,14 @@ public class BusConsumer implements Consumer<RemoteApplicationEvent> {
 				AckRemoteApplicationEvent ack = new AckRemoteApplicationEvent(this, this.serviceMatcher.getBusId(),
 						destinationFactory.getDestination(this.properties.getAck().getDestinationService()),
 						event.getDestinationService(), event.getId(), event.getClass());
-				this.busBridge.ifAvailable(bridge -> bridge.send(ack));
+				try {
+					this.busBridge.ifAvailable(bridge -> bridge.send(ack));
+				}
+				catch (RuntimeException ex) {
+					// The event is already processed, so failing here would make the
+					// binder redeliver it and apply it a second time
+					log.warn("Failed to send ack for event " + event.getId(), ex);
+				}
 				this.publisher.publishEvent(ack);
 			}
 		}

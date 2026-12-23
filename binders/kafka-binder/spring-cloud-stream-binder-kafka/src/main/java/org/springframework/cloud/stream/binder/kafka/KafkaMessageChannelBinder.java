@@ -72,6 +72,7 @@ import org.springframework.cloud.stream.binder.ExtendedPropertiesBinder;
 import org.springframework.cloud.stream.binder.HeaderMode;
 import org.springframework.cloud.stream.binder.MessageValues;
 import org.springframework.cloud.stream.binder.PartitionHandler;
+import org.springframework.cloud.stream.binder.SendResultDispatcher;
 import org.springframework.cloud.stream.binder.kafka.common.BinderHeaderMapper;
 import org.springframework.cloud.stream.binder.kafka.common.TopicInformation;
 import org.springframework.cloud.stream.binder.kafka.config.ClientFactoryCustomizer;
@@ -113,6 +114,7 @@ import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import org.springframework.kafka.core.DefaultKafkaProducerFactory;
 import org.springframework.kafka.core.KafkaAdmin;
+import org.springframework.kafka.core.KafkaProducerException;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.core.ProducerFactory;
 import org.springframework.kafka.listener.AbstractMessageListenerContainer;
@@ -473,11 +475,22 @@ public class KafkaMessageChannelBinder extends
 		}
 		ProducerConfigurationMessageHandler handler = new ProducerConfigurationMessageHandler(
 				kafkaTemplate, destination.getName(), producerProperties, producerFB, getBeanFactory());
-		if (errorChannel != null) {
-			handler.setSendFailureChannel(errorChannel);
+		SendResultDispatcher sendResultDispatcher = sendResultDispatcher(
+				StringUtils.hasText(producerProperties.getBindingName()) ? producerProperties.getBindingName()
+						: destination.getName());
+		String recordMetadataChannel = producerProperties.getExtension().getRecordMetadataChannel();
+		if (sendResultDispatcher != null) {
+			// Notify the SendResultListeners and still honor the error channel and the recordMetadataChannel
+			handler.setSendFailureChannel(sendFailureChannel(sendResultDispatcher, errorChannel));
+			handler.setSendSuccessChannel(sendSuccessChannel(sendResultDispatcher, recordMetadataChannel));
 		}
-		if (StringUtils.hasText(producerProperties.getExtension().getRecordMetadataChannel())) {
-			handler.setSendSuccessChannelName(producerProperties.getExtension().getRecordMetadataChannel());
+		else {
+			if (errorChannel != null) {
+				handler.setSendFailureChannel(errorChannel);
+			}
+			if (StringUtils.hasText(recordMetadataChannel)) {
+				handler.setSendSuccessChannelName(recordMetadataChannel);
+			}
 		}
 		AbstractApplicationContext applicationContext = getApplicationContext();
 		handler.setApplicationContext(applicationContext);
@@ -1549,6 +1562,30 @@ public class KafkaMessageChannelBinder extends
 		}
 	}
 
+	private MessageChannel sendFailureChannel(SendResultDispatcher dispatcher, @Nullable MessageChannel errorChannel) {
+		return (message, timeout) -> {
+			if (message.getPayload() instanceof MessagingException exception) {
+				Throwable cause = exception.getCause() != null ? exception.getCause() : exception;
+				if (cause instanceof KafkaProducerException && cause.getCause() != null) {
+					// report the exception raised by the Kafka client, not spring-kafka's wrapper
+					cause = cause.getCause();
+				}
+				dispatcher.failure(exception.getFailedMessage() != null ? exception.getFailedMessage() : message, cause);
+			}
+			return errorChannel == null || errorChannel.send(message, timeout);
+		};
+	}
+
+	private MessageChannel sendSuccessChannel(SendResultDispatcher dispatcher, @Nullable String recordMetadataChannel) {
+		return (message, timeout) -> {
+			Object metadata = message.getHeaders().get(KafkaHeaders.RECORD_METADATA);
+			dispatcher.success(MessageBuilder.fromMessage(message).removeHeader(KafkaHeaders.RECORD_METADATA).build(),
+					metadata);
+			return !StringUtils.hasText(recordMetadataChannel)
+					|| getBeanFactory().getBean(recordMetadataChannel, MessageChannel.class).send(message, timeout);
+		};
+	}
+
 	protected ConsumerFactory<?, ?> createKafkaConsumerFactory(boolean anonymous,
 			String consumerGroup, ExtendedConsumerProperties<KafkaConsumerProperties> consumerProperties,
 			String beanName, String destination) {
@@ -1769,45 +1806,34 @@ public class KafkaMessageChannelBinder extends
 					.append(keyOrValue(value))
 					.append("'").append(" received from ")
 					.append(consumerRecord.partition());
-			CompletableFuture<SendResult<K, V>> sentDlq = null;
 			try {
-				sentDlq = this.kafkaTemplate.send(producerRecord);
-				sentDlq.whenComplete((result, ex) -> {
-					if (ex != null) {
-						KafkaMessageChannelBinder.this.logger.error("Error sending to DLQ " + sb, ex);
-					}
-					else {
-						if (KafkaMessageChannelBinder.this.logger.isDebugEnabled()) {
-							KafkaMessageChannelBinder.this.logger.debug("Sent to DLQ " + sb + ": " + result.getRecordMetadata());
-						}
-					}
-				});
-				try {
-					sentDlq.get(this.sendTimeout, TimeUnit.MILLISECONDS);
+				CompletableFuture<SendResult<K, V>> sentDlq = this.kafkaTemplate.send(producerRecord);
+				SendResult<K, V> sendResult = sentDlq.get(this.sendTimeout, TimeUnit.MILLISECONDS);
+				if (KafkaMessageChannelBinder.this.logger.isDebugEnabled()) {
+					KafkaMessageChannelBinder.this.logger.debug("Sent to DLQ " + sb + ": " + sendResult.getRecordMetadata());
 				}
-				catch (InterruptedException ex) {
-					Thread.currentThread().interrupt();
-					throw ex;
-				}
+			}
+			catch (InterruptedException ex) {
+				Thread.currentThread().interrupt();
+				throw new IllegalStateException("Interrupted while sending record to DLQ " + sb, ex);
 			}
 			catch (Exception ex) {
-				KafkaMessageChannelBinder.this.logger
-						.error("Error sending to DLQ " + sb.toString(), ex);
+				KafkaMessageChannelBinder.this.logger.error("Error sending to DLQ " + sb, ex);
+				throw new IllegalStateException("Failed to send record to DLQ " + sb, ex);
 			}
-			finally {
-				if (ackMode == ContainerProperties.AckMode.MANUAL
-						|| ackMode == ContainerProperties.AckMode.MANUAL_IMMEDIATE) {
-					Acknowledgment acknowledgment = messageHeaders.get(KafkaHeaders.ACKNOWLEDGMENT, Acknowledgment.class);
-					if (acknowledgment != null) {
-						acknowledgment.acknowledge();
-					}
-					else {
-						// Can happen when the error message does not carry the original
-						// message's headers (e.g. no original message available), so the
-						// Acknowledgment is not reachable here; log instead of throwing an NPE.
-						KafkaMessageChannelBinder.this.logger.warn("No Acknowledgment header available; "
-								+ "could not acknowledge the record sent to DLQ " + sb);
-					}
+
+			if (ackMode == ContainerProperties.AckMode.MANUAL
+					|| ackMode == ContainerProperties.AckMode.MANUAL_IMMEDIATE) {
+				Acknowledgment acknowledgment = messageHeaders.get(KafkaHeaders.ACKNOWLEDGMENT, Acknowledgment.class);
+				if (acknowledgment != null) {
+					acknowledgment.acknowledge();
+				}
+				else {
+					// Can happen when the error message does not carry the original
+					// message's headers (e.g. no original message available), so the
+					// Acknowledgment is not reachable here; log instead of throwing an NPE.
+					KafkaMessageChannelBinder.this.logger.warn("No Acknowledgment header available; "
+							+ "could not acknowledge the record sent to DLQ " + sb);
 				}
 			}
 		}

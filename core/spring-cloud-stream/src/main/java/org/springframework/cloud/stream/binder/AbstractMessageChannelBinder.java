@@ -16,7 +16,9 @@
 
 package org.springframework.cloud.stream.binder;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -74,6 +76,7 @@ import org.springframework.messaging.MessageHeaders;
 import org.springframework.messaging.SubscribableChannel;
 import org.springframework.messaging.support.ChannelInterceptor;
 import org.springframework.messaging.support.ErrorMessage;
+import org.springframework.messaging.support.InterceptableChannel;
 import org.springframework.integration.core.RecoveryCallback;
 import org.springframework.util.Assert;
 import org.springframework.util.CollectionUtils;
@@ -281,6 +284,23 @@ public abstract class AbstractMessageChannelBinder<C extends ConsumerProperties,
 	}
 
 	/**
+	 * Create a {@link SendResultDispatcher} for the given producer binding if the
+	 * application context contains {@link SendResultListener} beans. Binders that can
+	 * report the outcome of a send call this when they create the producer message
+	 * handler and notify the dispatcher when the broker acknowledges, or fails, a
+	 * message.
+	 * @param bindingName the name of the producer binding
+	 * @return the dispatcher, or {@code null} if there are no listeners
+	 * @since 5.1.1
+	 */
+	@Nullable
+	protected SendResultDispatcher sendResultDispatcher(String bindingName) {
+		List<SendResultListener> listeners = getApplicationContext()
+				.getBeanProvider(SendResultListener.class).orderedStream().toList();
+		return listeners.isEmpty() ? null : new SendResultDispatcher(bindingName, listeners);
+	}
+
+	/**
 	 * Binds an outbound channel to a given destination. The implementation delegates to
 	 * {@link ProvisioningProvider#provisionProducerDestination(String, ProducerProperties)}
 	 * and
@@ -302,9 +322,12 @@ public abstract class AbstractMessageChannelBinder<C extends ConsumerProperties,
 			throws BinderException {
 		final MessageHandler producerMessageHandler;
 		final ProducerDestination producerDestination;
+		ProducerDestination provisionedDestination = null;
+		MessageHandler createdHandler = null;
 		try {
 			producerDestination = this.provisioningProvider
 					.provisionProducerDestination(destination, producerProperties);
+			provisionedDestination = producerDestination;
 
 
 			BindingProperties bp = null;
@@ -324,12 +347,15 @@ public abstract class AbstractMessageChannelBinder<C extends ConsumerProperties,
 
 			producerMessageHandler = createProducerMessageHandler(producerDestination,
 					producerProperties, outputChannel, errorChannel);
+			createdHandler = producerMessageHandler;
 			customizeProducerMessageHandler(producerMessageHandler, producerDestination.getName());
 			if (producerMessageHandler instanceof InitializingBean initializingHandler) {
 				initializingHandler.afterPropertiesSet();
 			}
 		}
 		catch (Exception e) {
+			cleanupFailedProducerBinding(provisionedDestination, producerProperties,
+					createdHandler, outputChannel, null, null, e);
 			if (e instanceof BinderException binderException) {
 				throw binderException;
 			}
@@ -342,94 +368,142 @@ public abstract class AbstractMessageChannelBinder<C extends ConsumerProperties,
 			}
 		}
 
-		if (producerProperties.isAutoStartup()
-			&& producerMessageHandler instanceof Lifecycle ProducerMessageHandlerWithLifeCycle) {
-			ProducerMessageHandlerWithLifeCycle.start();
-		}
-		this.postProcessOutputChannel(outputChannel, producerProperties);
-
 		AtomicReference<ReactiveStreamsConsumer> reactiveStreamsConsumerRef = new AtomicReference<>();
+		SendingHandler sendingHandler = null;
+		try {
+			if (producerProperties.isAutoStartup()
+				&& producerMessageHandler instanceof Lifecycle ProducerMessageHandlerWithLifeCycle) {
+				ProducerMessageHandlerWithLifeCycle.start();
+			}
+			this.postProcessOutputChannel(outputChannel, producerProperties);
 
-		if (outputChannel instanceof SubscribableChannel subscribableOutputChannel) {
-			subscribableOutputChannel
-				.subscribe(new SendingHandler(producerMessageHandler,
+			if (outputChannel instanceof SubscribableChannel subscribableOutputChannel) {
+				sendingHandler = new SendingHandler(producerMessageHandler,
 					HeaderMode.embeddedHeaders
 						.equals(producerProperties.getHeaderMode()),
-					this.headersToEmbed, useNativeEncoding(producerProperties)));
-		}
-		else if (outputChannel instanceof FluxMessageChannel) {
-			final ReactiveStreamsConsumer reactiveStreamsConsumer = new ReactiveStreamsConsumer(outputChannel, producerMessageHandler);
-			reactiveStreamsConsumerRef.set(reactiveStreamsConsumer);
-			reactiveStreamsConsumer.start();
-		}
-		else {
-			throw new IllegalStateException("No capable binding targets found.");
-		}
-
-
-		BindingServiceProperties bsp = this.getBindingServiceProperties();
-		Binding<MessageChannel> binding = new DefaultBinding<MessageChannel>(destination,
-				outputChannel, producerMessageHandler instanceof Lifecycle producerMessageHandlerWithLifecycle
-			? producerMessageHandlerWithLifecycle : null) {
-
-			@Override
-			public Map<String, Object> getExtendedInfo() {
-				return doGetExtendedInfo(destination, producerProperties);
+					this.headersToEmbed, useNativeEncoding(producerProperties));
+				subscribableOutputChannel.subscribe(sendingHandler);
+			}
+			else if (outputChannel instanceof FluxMessageChannel) {
+				final ReactiveStreamsConsumer reactiveStreamsConsumer = new ReactiveStreamsConsumer(outputChannel, producerMessageHandler);
+				reactiveStreamsConsumerRef.set(reactiveStreamsConsumer);
+				reactiveStreamsConsumer.start();
+			}
+			else {
+				throw new IllegalStateException("No capable binding targets found.");
 			}
 
-			@SuppressWarnings({ "unchecked", "hiding" })
-			public <P> P getExtension() {
-				if (producerProperties instanceof ExtendedProducerProperties extendedProperties) {
-					return (P) extendedProperties.getExtension();
+
+			BindingServiceProperties bsp = this.getBindingServiceProperties();
+			Binding<MessageChannel> binding = new DefaultBinding<MessageChannel>(destination,
+					outputChannel, producerMessageHandler instanceof Lifecycle producerMessageHandlerWithLifecycle
+				? producerMessageHandlerWithLifecycle : null) {
+
+				@Override
+				public Map<String, Object> getExtendedInfo() {
+					return doGetExtendedInfo(destination, producerProperties);
 				}
-				return null;
-			}
 
-			@Override
-			public boolean isInput() {
-				return false;
-			}
-
-			@Override
-			public String getBinderName() {
-				return resolveBinderName(getBindingName(), bsp);
-			}
-
-			@Override
-			public String getBinderType() {
-				return resolveBinderType(getBindingName(), bsp);
-			}
-
-			@Override
-			public void afterUnbind() {
-				try {
-					destroyErrorInfrastructure(producerDestination, producerProperties.getBindingName());
-					final ReactiveStreamsConsumer rsc = reactiveStreamsConsumerRef.get();
-					if (rsc != null && rsc.isRunning()) {
-						rsc.destroy();
+				@SuppressWarnings({ "unchecked", "hiding" })
+				public <P> P getExtension() {
+					if (producerProperties instanceof ExtendedProducerProperties extendedProperties) {
+						return (P) extendedProperties.getExtension();
 					}
-					if (producerMessageHandler instanceof DisposableBean disposableProducerMessageHandler) {
-						disposableProducerMessageHandler.destroy();
+					return null;
+				}
+
+				@Override
+				public boolean isInput() {
+					return false;
+				}
+
+				@Override
+				public String getBinderName() {
+					return resolveBinderName(getBindingName(), bsp);
+				}
+
+				@Override
+				public String getBinderType() {
+					return resolveBinderType(getBindingName(), bsp);
+				}
+
+				@Override
+				public void afterUnbind() {
+					try {
+						destroyErrorInfrastructure(producerDestination, producerProperties.getBindingName());
+						final ReactiveStreamsConsumer rsc = reactiveStreamsConsumerRef.get();
+						if (rsc != null && rsc.isRunning()) {
+							rsc.destroy();
+						}
+						if (producerMessageHandler instanceof DisposableBean disposableProducerMessageHandler) {
+							disposableProducerMessageHandler.destroy();
+						}
+					}
+					catch (Exception e) {
+						AbstractMessageChannelBinder.this.logger
+								.error("Exception thrown while unbinding " + toString(), e);
+					}
+					afterUnbindProducer(producerDestination, producerProperties);
+				}
+			};
+
+			Lifecycle companion = null;
+			if (outputChannel instanceof AbstractMessageChannel abstractOutputChannel) {
+				String outputChannelName = abstractOutputChannel.getBeanName();
+				if (StringUtils.hasText(outputChannelName)) {
+					String companionLifecycleName = outputChannelName + "_spca";
+					if (this.getApplicationContext().containsBean(companionLifecycleName)) {
+						companion = this.getApplicationContext().getBean(companionLifecycleName, Lifecycle.class);
 					}
 				}
-				catch (Exception e) {
-					AbstractMessageChannelBinder.this.logger
-							.error("Exception thrown while unbinding " + toString(), e);
-				}
-				afterUnbindProducer(producerDestination, producerProperties);
 			}
-		};
+			((DefaultBinding<?>) binding).setCompanion(companion);
 
-		Lifecycle companion = null;
-		String outputChannelName = ((AbstractMessageChannel) outputChannel).getBeanName();
-		String companionLifecycleName = outputChannelName + "_spca";
-		if (this.getApplicationContext().containsBean(companionLifecycleName)) {
-			companion = this.getApplicationContext().getBean(companionLifecycleName, Lifecycle.class);
+			doPublishEvent(new BindingCreatedEvent(binding));
+			return binding;
 		}
-		((DefaultBinding<?>) binding).setCompanion(companion);
+		catch (RuntimeException e) {
+			cleanupFailedProducerBinding(producerDestination, producerProperties, producerMessageHandler,
+					outputChannel, sendingHandler, reactiveStreamsConsumerRef.get(), e);
+			throw e;
+		}
+	}
 
-		doPublishEvent(new BindingCreatedEvent(binding));
-		return binding;
+	/**
+	 * Release what a failed {@link #doBindProducer} has already set up, so that a later
+	 * bind of the same binding starts from a clean state. Failures during the cleanup are
+	 * added as suppressed exceptions to the original one.
+	 */
+	private void cleanupFailedProducerBinding(@Nullable ProducerDestination producerDestination,
+			P producerProperties, @Nullable MessageHandler producerMessageHandler, MessageChannel outputChannel,
+			@Nullable MessageHandler sendingHandler, @Nullable ReactiveStreamsConsumer reactiveStreamsConsumer,
+			Exception failure) {
+
+		try {
+			if (sendingHandler != null && outputChannel instanceof SubscribableChannel subscribableOutputChannel) {
+				subscribableOutputChannel.unsubscribe(sendingHandler);
+			}
+			if (reactiveStreamsConsumer != null && reactiveStreamsConsumer.isRunning()) {
+				reactiveStreamsConsumer.destroy();
+			}
+			if (producerMessageHandler instanceof Lifecycle lifecycle && lifecycle.isRunning()) {
+				lifecycle.stop();
+			}
+			if (producerMessageHandler instanceof DisposableBean disposableBean) {
+				disposableBean.destroy();
+			}
+		}
+		catch (Exception ex) {
+			failure.addSuppressed(ex);
+		}
+		if (producerDestination != null) {
+			try {
+				destroyErrorInfrastructure(producerDestination, producerProperties.getBindingName());
+			}
+			catch (Exception ex) {
+				failure.addSuppressed(ex);
+			}
+		}
 	}
 
 	protected void customizeProducerMessageHandler(MessageHandler producerMessageHandler, String destinationName) {
@@ -541,9 +615,11 @@ public abstract class AbstractMessageChannelBinder<C extends ConsumerProperties,
 	public final Binding<MessageChannel> doBindConsumer(String name, String group,
 			MessageChannel inputChannel, final C properties) throws BinderException {
 		MessageProducer consumerEndpoint = null;
+		ConsumerDestination provisionedDestination = null;
 		try {
 			ConsumerDestination destination = this.provisioningProvider
 					.provisionConsumerDestination(name, group, properties);
+			provisionedDestination = destination;
 
 			if (HeaderMode.embeddedHeaders.equals(properties.getHeaderMode())) {
 				enhanceMessageChannel(inputChannel);
@@ -619,6 +695,14 @@ public abstract class AbstractMessageChannelBinder<C extends ConsumerProperties,
 			if (consumerEndpoint instanceof Lifecycle consumerEndpointWithLifecycle) {
 				consumerEndpointWithLifecycle.stop();
 			}
+			if (provisionedDestination != null) {
+				try {
+					destroyErrorInfrastructure(provisionedDestination, group, properties);
+				}
+				catch (Exception ex) {
+					e.addSuppressed(ex);
+				}
+			}
 			if (e instanceof BinderException binderException) {
 				throw binderException;
 			}
@@ -632,14 +716,14 @@ public abstract class AbstractMessageChannelBinder<C extends ConsumerProperties,
 	}
 
 	/**
-	 * This method must be implemented by an individual binders to produce an
-	 * immutable version of additional configuration properties primarily for testing and diagnosing/debugging issues.
-	 * @return map pf additional configuration properties as key/vaalue.
+	 * Binders may override this method to expose an immutable view of additional
+	 * configuration properties of a consumer binding, primarily for testing and
+	 * diagnosing/debugging issues. The default implementation returns an empty map.
+	 * @param name the name of the consumer binding
+	 * @return map of additional configuration properties as key/value, never {@code null}
 	 */
 	protected Map<String, Object> doGetAdditionalConfigurationProperties(String name) {
-		logger.warn("This method must be implemented by an individual binders to produce " +
-			"an immutable version of additional configuration properties primarily for testing and diagnosing/debugging issues");
-		return null;
+		return Collections.emptyMap();
 	}
 
 	@Override
@@ -739,8 +823,13 @@ public abstract class AbstractMessageChannelBinder<C extends ConsumerProperties,
 	}
 
 	private void enhanceMessageChannel(MessageChannel inputChannel) {
-		((AbstractMessageChannel) inputChannel).addInterceptor(0,
-				this.embeddedHeadersChannelInterceptor);
+		if (inputChannel instanceof InterceptableChannel interceptableChannel) {
+			interceptableChannel.addInterceptor(0, this.embeddedHeadersChannelInterceptor);
+		}
+		else {
+			throw new IllegalStateException("Channel of type '" + inputChannel.getClass().getName()
+					+ "' must implement InterceptableChannel when HeaderMode.embeddedHeaders is used");
+		}
 	}
 
 	/**

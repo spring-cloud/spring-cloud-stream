@@ -103,59 +103,47 @@ public class BindingsLifecycleController implements ApplicationContextAware {
 	}
 
 	/**
-	 * Allows to dynamically create a new input binding returning its consumer properties for further customization.
-	 * @param <P> the type of consumer properties. For example, if binding derives from Kafka, it will return KafkaConsumerProperties.
+	 * First step of explicitly creating a new input binding: registers the provided
+	 * {@link BindingProperties} under the given binding name. The binding itself is not created
+	 * until {@link #initializeInputBinding(String)} is called, which is also the call that returns
+	 * the binder specific consumer properties (e.g., KafkaConsumerProperties).
+	 * @param <P> the type of consumer properties. Always {@code null} at this point, since the binding does not exist yet.
 	 * @param bindingName the name of the binding.
 	 * @param binderName the name of the binder.
-	 * @param bindingProperties instance of BindingProperties.
-	 * @return instance of the consumer properties.
+	 * @param bindingProperties instance of BindingProperties. Must define a 'group'.
+	 * @return {@code null}, see {@link #initializeInputBinding(String)} to get the consumer properties
+	 * @since 5.0.2
 	 */
 	public <P> P createInputBinding(String bindingName, String binderName, BindingProperties bindingProperties) {
 		Assert.hasText(bindingProperties.getGroup(), "Anonymous bindings are not allowed for explicit creation. You must define 'group'");
-		DefaultBinderFactory binderFactory = this.applicationContext.getBean(DefaultBinderFactory.class);
-		Object binder = binderFactory.getBinder(binderName, MessageChannel.class);
-		BindingServiceProperties bindingServiceProperties = this.applicationContext.getBean(BindingServiceProperties.class);
-		bindingServiceProperties.setBindings(Collections.singletonMap(bindingName, bindingProperties));
-		if (!(binder instanceof ExtendedPropertiesBinder)) {
-			throw new IllegalStateException("Binder must be an instance of ExtendedPropertiesBinder");
-		}
-		return this.getExtensionProperties(bindingName); 
+		return this.registerBindingProperties(bindingName, binderName, bindingProperties);
 	}
-	
+
 	/**
-	 * Allows to dynamically create a new output binding returning its producer properties for further customization.
-	 * @param <P> the type of producer properties. For example, if binding derives from Kafka, it will return KafkaProducerProperties.
+	 * First step of explicitly creating a new output binding: registers the provided
+	 * {@link BindingProperties} under the given binding name. The binding itself is not created
+	 * until {@link #initializeOutputBinding(String)} is called, which is also the call that returns
+	 * the binder specific producer properties (e.g., KafkaProducerProperties).
+	 * @param <P> the type of producer properties. Always {@code null} at this point, since the binding does not exist yet.
 	 * @param bindingName the name of the binding.
 	 * @param binderName the name of the binder.
 	 * @param bindingProperties instance of BindingProperties.
-	 * @return instance of the consumer properties.
+	 * @return {@code null}, see {@link #initializeOutputBinding(String)} to get the producer properties
+	 * @since 5.0.2
 	 */
 	public <P> P createOutputBinding(String bindingName, String binderName, BindingProperties bindingProperties) {
-		DefaultBinderFactory binderFactory = this.applicationContext.getBean(DefaultBinderFactory.class);
-		Object binder = binderFactory.getBinder(binderName, MessageChannel.class);
-		BindingServiceProperties bindingServiceProperties = this.applicationContext.getBean(BindingServiceProperties.class);
-		bindingServiceProperties.setBindings(Collections.singletonMap(bindingName, bindingProperties));
-		if (!(binder instanceof ExtendedPropertiesBinder)) {
-			throw new IllegalStateException("Binder must be an instance of ExtendedPropertiesBinder");
-		}
-		return this.getExtensionProperties(bindingName);
+		return this.registerBindingProperties(bindingName, binderName, bindingProperties);
 	}
 
 	/**
-	 * Allows to dynamically define a new input binding returning its consumer properties for further customization.
+	 * Second step of explicitly creating a new input binding: creates the binding previously
+	 * registered via {@link #createInputBinding(String, String, BindingProperties)}
+	 * and returns its consumer properties for further customization.
 	 * @param <P> the type of consumer properties. For example, if binding derives from Kafka, it will return KafkaConsumerProperties.
 	 * @param bindingName the name of the binding.
 	 * @return instance of the consumer properties.
-	 * @deprecated since 5.0.2
+	 * @since 5.0.2
 	 */
-	@Deprecated
-	public <P> P defineInputBinding(String bindingName) {
-		BindableFunctionProxyFactory bindingProxyFactory =
-				new BindableFunctionProxyFactory(bindingName, 1, 0, this.applicationContext.getBean(StreamFunctionProperties.class), false);
-		this.defineBinding(bindingProxyFactory);
-		return this.getExtensionProperties(bindingName);
-	}
-
 	public <P> P initializeInputBinding(String bindingName) {
 		BindableFunctionProxyFactory bindingProxyFactory =
 				new BindableFunctionProxyFactory(bindingName, 1, 0, this.applicationContext.getBean(StreamFunctionProperties.class), false);
@@ -164,24 +152,55 @@ public class BindingsLifecycleController implements ApplicationContextAware {
 	}
 
 	/**
-	 * Allows to dynamically define a new input binding returning its producer properties for further customization.
+	 * Second step of explicitly creating a new output binding: creates the binding previously
+	 * registered via {@link #createOutputBinding(String, String, BindingProperties)}
+	 * and returns its producer properties for further customization.
 	 * @param <P> the type of producer properties. For example, if binding derives from Kafka, it will return KafkaProducerProperties.
 	 * @param bindingName the name of the binding.
 	 * @return instance of the producer properties.
-	 *  @deprecated since 5.0.2
+	 * @since 5.0.2
 	 */
-	@Deprecated
-	public <P> P defineOutputBinding(String bindingName) {
+	public <P> P initializeOutputBinding(String bindingName) {
 		BindableFunctionProxyFactory bindingProxyFactory =
 				new BindableFunctionProxyFactory(bindingName, 0, 1, this.applicationContext.getBean(StreamFunctionProperties.class), false);
 		this.defineBinding(bindingProxyFactory);
 		return this.getExtensionProperties(bindingName);
 	}
 
-	public <P> P initializeOutputBinding(String bindingName) {
-		BindableFunctionProxyFactory bindingProxyFactory =
-				new BindableFunctionProxyFactory(bindingName, 0, 1, this.applicationContext.getBean(StreamFunctionProperties.class), false);
-		this.defineBinding(bindingProxyFactory);
+	/**
+	 * Allows to dynamically define a new input binding returning its consumer properties for further customization.
+	 * @param <P> the type of consumer properties. For example, if binding derives from Kafka, it will return KafkaConsumerProperties.
+	 * @param bindingName the name of the binding.
+	 * @return instance of the consumer properties.
+	 * @deprecated since 5.0.2 in favor of {@link #createInputBinding(String, String, BindingProperties)}
+	 * and {@link #initializeInputBinding(String)}
+	 */
+	@Deprecated
+	public <P> P defineInputBinding(String bindingName) {
+		return this.initializeInputBinding(bindingName);
+	}
+
+	/**
+	 * Allows to dynamically define a new output binding returning its producer properties for further customization.
+	 * @param <P> the type of producer properties. For example, if binding derives from Kafka, it will return KafkaProducerProperties.
+	 * @param bindingName the name of the binding.
+	 * @return instance of the producer properties.
+	 * @deprecated since 5.0.2 in favor of {@link #createOutputBinding(String, String, BindingProperties)}
+	 * and {@link #initializeOutputBinding(String)}
+	 */
+	@Deprecated
+	public <P> P defineOutputBinding(String bindingName) {
+		return this.initializeOutputBinding(bindingName);
+	}
+
+	private <P> P registerBindingProperties(String bindingName, String binderName, BindingProperties bindingProperties) {
+		DefaultBinderFactory binderFactory = this.applicationContext.getBean(DefaultBinderFactory.class);
+		Object binder = binderFactory.getBinder(binderName, MessageChannel.class);
+		if (!(binder instanceof ExtendedPropertiesBinder)) {
+			throw new IllegalStateException("Binder must be an instance of ExtendedPropertiesBinder");
+		}
+		BindingServiceProperties bindingServiceProperties = this.applicationContext.getBean(BindingServiceProperties.class);
+		bindingServiceProperties.setBindings(Collections.singletonMap(bindingName, bindingProperties));
 		return this.getExtensionProperties(bindingName);
 	}
 

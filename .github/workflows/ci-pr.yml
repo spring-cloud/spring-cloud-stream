@@ -19,10 +19,10 @@ jobs:
     steps:
 
       - name: Checkout SCSt repo
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Setup Maven cache
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.m2/repository
           key: ${{ runner.os }}-m2-${{ hashFiles('**/pom.xml') }}
@@ -30,13 +30,13 @@ jobs:
             ${{ runner.os }}-m2-
 
       - name: Setup Java 17
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           java-version: '17'
           distribution: 'liberica'
 
       - name: Setup Maven
-        uses: jvalkeal/setup-maven@v1
+        uses: jvalkeal/setup-maven@6ef6567c6a7e978d289262df7c5225aefe620e09 # v1
         with:
           maven-version: 3.9.16
           maven-mirror: 'https://dlcdn.apache.org/maven/maven-3/'
@@ -51,7 +51,7 @@ jobs:
 
       - name: Capture Test Results
         if: failure()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: test-results
           path: '*/target/surefire-reports/*.*'

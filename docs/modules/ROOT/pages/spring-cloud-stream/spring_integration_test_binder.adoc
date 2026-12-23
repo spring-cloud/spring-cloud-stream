@@ -179,6 +179,28 @@ public void testMultipleFunctions() {
 ----
 
 
+[[test-binder-and-native-encoding]]
+=== Test Binder and Native Encoding
+The Test Binder does not use the serializer of a real binder (for example, the Kafka `value.serializer`).
+What `OutputDestination.receive()` returns therefore depends on the `use-native-encoding` property of the output binding:
+
+* `use-native-encoding=false` (default): the framework converts the function output to `byte[]` with the configured message converters and the payload of the received message is a `byte[]`.
+* `use-native-encoding=true`: the framework performs no conversion, because it expects the broker client to serialize the payload.
+The Test Binder has no such client, so the payload of the received message is the original object returned by your function, not a `byte[]`.
+
+NOTE: `OutputDestination` declares `Message<byte[]>`, but with native encoding the payload is not a `byte[]`.
+Accessing it as `byte[]` fails with a `ClassCastException`, and `toString()` of the message prints the `toString()` of your object, not serialized bytes.
+To assert on the result, read the payload as `Object` and cast it to your type (for example, an Avro `SpecificRecord`):
+
+[source,java]
+----
+Message<?> message = outputDestination.receive(0, "greet-out-0");
+Output output = (Output) message.getPayload();
+assertThat(output.getMessage()).hasToString("Hello");
+----
+
+If you need the serialized form (for example, to verify a specific serializer or schema), serialize the payload yourself in the test or run the test against a real broker (for example, with Testcontainers).
+
 [[test-binder-and-pollablemessagesource]]
 === Test Binder and PollableMessageSource
 Spring Integration Test Binder also allows you to write tests when working with `PollableMessageSource` (see <<Using Polled Consumers>> for more details).

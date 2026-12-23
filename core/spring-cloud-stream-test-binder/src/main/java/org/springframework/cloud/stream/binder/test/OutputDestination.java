@@ -104,7 +104,7 @@ public class OutputDestination extends AbstractDestination {
 
 	@SuppressWarnings("unchecked")
 	@Override
-	void afterChannelIsSet(int channelIndex, String bindingName) {
+	void afterChannelIsSet(String bindingName) {
 		if (((AbstractSubscribableChannel) this.getChannelByName(bindingName)).getSubscriberCount() < 1) {
 			this.getChannelByName(bindingName).subscribe(message -> this.outputQueue(bindingName).offer((Message<byte[]>) message));
 		}

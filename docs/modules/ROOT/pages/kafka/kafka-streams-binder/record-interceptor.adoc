@@ -1,0 +1,34 @@
+[[record-interceptor-in-kafka-streams-binder]]
+= Record interceptors in Kafka Streams binder
+
+Cross-cutting concerns such as logging, metrics or tracing context propagation often need to see every record consumed by every Kafka Streams function in an application.
+Instead of adding `.peek()` or `.process()` to each function, you can register one or more `KafkaStreamsRecordInterceptor` beans.
+
+[source,java]
+----
+@Bean
+public KafkaStreamsRecordInterceptor loggingInterceptor() {
+    return (record, context) -> logger.info("binding=" + context.bindingName()
+            + ", topic=" + context.topic().orElse("n/a")
+            + ", partition=" + context.partition().orElse(-1)
+            + ", offset=" + context.offset().orElse(-1L));
+}
+----
+
+The binder detects all `KafkaStreamsRecordInterceptor` beans and adds a side-effect processor to the topology of every inbound `KStream` binding.
+It is added before event type based routing (see xref:kafka/kafka-streams-binder/event-type-based-routing-in-applications.adoc[]) and before the stream is handed to your function.
+If there are no interceptor beans, nothing is added to the topology.
+
+Each interceptor receives the `Record` and a `KafkaStreamsRecordInterceptorContext`.
+The context provides the name of the inbound binding and, when Kafka Streams makes it available, the topic, partition and offset of the record.
+These are `Optional` values, since the record metadata may be absent, for example for records that did not come directly from a topic.
+
+Interceptors are observers only.
+They run on the stream thread, so they should be fast and must not block.
+They cannot modify, filter or replace the record that the function sees, and records are not deserialized or converted for them beyond what the binding already does.
+If an interceptor throws an exception, the exception is handled like any other processing failure of the Kafka Streams application.
+
+When there is more than one interceptor, they are invoked in the order defined by Spring, that is by `@Order` or by implementing `Ordered`.
+
+NOTE: Interceptors apply only to the Kafka Streams binder.
+They are unrelated to Spring for Apache Kafka's `RecordInterceptor` used by the regular Kafka binder.
