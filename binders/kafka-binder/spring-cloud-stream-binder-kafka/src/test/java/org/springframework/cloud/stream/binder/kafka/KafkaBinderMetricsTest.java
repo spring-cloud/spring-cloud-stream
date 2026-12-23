@@ -50,6 +50,8 @@ import org.mockito.MockitoAnnotations;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.kafka.autoconfigure.KafkaProperties;
+import org.springframework.cloud.stream.binder.Binding;
+import org.springframework.cloud.stream.binder.BindingCreatedEvent;
 import org.springframework.cloud.stream.binder.kafka.common.TopicInformation;
 import org.springframework.cloud.stream.binder.kafka.properties.KafkaBinderConfigurationProperties;
 import org.springframework.integration.test.util.TestUtils;
@@ -58,6 +60,7 @@ import org.springframework.kafka.core.DefaultKafkaConsumerFactory;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assumptions.assumeThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
  * @author Henryk Konsek
@@ -99,6 +102,8 @@ class KafkaBinderMetricsTest {
 				.createConsumer(ArgumentMatchers.any(), ArgumentMatchers.any()))
 			.willReturn(consumer);
 		org.mockito.BDDMockito.given(binder.getTopicsInUse()).willReturn(topicsInUse);
+		org.mockito.BDDMockito.given(kafkaBinderConfigurationProperties.getMetrics().isOffsetLagMetricsEnabled())
+			.willReturn(true);
 		org.mockito.BDDMockito.given(kafkaBinderConfigurationProperties.getMetrics().isDefaultOffsetLagMetricsEnabled())
 			.willReturn(true);
 		org.mockito.BDDMockito.given(kafkaBinderConfigurationProperties.getMetrics().getOffsetLagMetricsInterval())
@@ -373,6 +378,44 @@ class KafkaBinderMetricsTest {
 		org.mockito.InOrder inOrder = Mockito.inOrder(consumer);
 		inOrder.verify(consumer).assign(ArgumentMatchers.anyCollection());
 		inOrder.verify(consumer).endOffsets(ArgumentMatchers.anyCollection());
+	}
+
+	@Test
+	void shouldNotRegisterMetricsOrCreateSchedulerWhenOffsetLagMetricsDisabled() {
+		org.mockito.BDDMockito.given(kafkaBinderConfigurationProperties.getMetrics().isOffsetLagMetricsEnabled())
+			.willReturn(false);
+		final List<PartitionInfo> partitions = partitions(new Node(0, null, 0));
+		topicsInUse.put(
+			TEST_TOPIC,
+			new TopicInformation("group-disabled-metrics", partitions, false)
+		);
+
+		metrics.bindTo(meterRegistry);
+
+		assertThat(meterRegistry.find(KafkaBinderMetrics.OFFSET_LAG_METRIC_NAME).meters()).isEmpty();
+		assertThat(metrics.scheduler).isNull();
+		verifyNoInteractions(consumerFactory);
+	}
+
+	@Test
+	void shouldHandleBindingCreatedEventAndCloseWhenOffsetLagMetricsDisabled() {
+		org.mockito.BDDMockito.given(kafkaBinderConfigurationProperties.getMetrics().isOffsetLagMetricsEnabled())
+			.willReturn(false);
+		final List<PartitionInfo> partitions = partitions(new Node(0, null, 0));
+		topicsInUse.put(
+			TEST_TOPIC,
+			new TopicInformation("group-disabled-lifecycle", partitions, false)
+		);
+
+		metrics.onApplicationEvent(new BindingCreatedEvent(mock(Binding.class)));
+
+		assertThat(meterRegistry.find(KafkaBinderMetrics.OFFSET_LAG_METRIC_NAME).meters()).isEmpty();
+		assertThat(metrics.scheduler).isNull();
+
+		metrics.close();
+
+		assertThat(metrics.scheduler).isNull();
+		verifyNoInteractions(consumerFactory);
 	}
 
 	@Test

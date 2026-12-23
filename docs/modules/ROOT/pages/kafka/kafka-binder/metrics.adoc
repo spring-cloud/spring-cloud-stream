@@ -12,7 +12,9 @@ This metric is particularly useful for providing auto-scaling feedback to a PaaS
 The metric collection behaviour can be configured by setting properties in the `spring.cloud.stream.kafka.binder.metrics` namespace,
 refer to the <<kafka-binder-properties, kafka binder properties section>> for more information.
 
-You can exclude `KafkaBinderMetrics` from creating the necessary infrastructure like consumers and then reporting the metrics by providing the following component in the application.
+To completely disable the offset lag metrics feature—including gauge registration, scheduler creation, and metadata consumers—set `spring.cloud.stream.kafka.binder.metrics.offsetLagMetricsEnabled=false`.
+
+Alternatively, you can exclude `KafkaBinderMetrics` from creating consumers and reporting the metrics by providing the following Micrometer meter filter in the application.
 
 [source,java]
 ----
