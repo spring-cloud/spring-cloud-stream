@@ -141,7 +141,7 @@ class KafkaStreamsBinderBootstrapTest {
 	@Test
 	@SuppressWarnings("unchecked")
 	void streamConfigGlobalProperties_GH1149() {
-		ConfigurableApplicationContext applicationContext = new SpringApplicationBuilder(
+		try (ConfigurableApplicationContext applicationContext = new SpringApplicationBuilder(
 				SimpleKafkaStreamsApplication.class).web(WebApplicationType.NONE).run(
 				"--spring.cloud.function.definition=input1;input2;input3",
 				"--spring.cloud.stream.kafka.streams.bindings.input1-in-0.consumer.application-id"
@@ -152,42 +152,41 @@ class KafkaStreamsBinderBootstrapTest {
 				"--spring.cloud.stream.kafka.streams.bindings.input3-in-0.consumer.application-id"
 						+ "=testKafkaStreamsBinderWithStandardConfigurationCanStart-foobar",
 				"--spring.cloud.stream.kafka.streams.binder.brokers="
-						+ embeddedKafka.getBrokersAsString());
+						+ embeddedKafka.getBrokersAsString())) {
 
-		Map<String, Object> streamConfigGlobalProperties = applicationContext
-				.getBean("streamConfigGlobalProperties", Map.class);
-		// Make sure that global stream configs do not contain individual binding config set on second function.
-		assertThat(streamConfigGlobalProperties.containsKey("spring.json.value.type.method")).isFalse();
+			Map<String, Object> streamConfigGlobalProperties = applicationContext
+					.getBean("streamConfigGlobalProperties", Map.class);
+			// Make sure that global stream configs do not contain individual binding config set on second function.
+			assertThat(streamConfigGlobalProperties.containsKey("spring.json.value.type.method")).isFalse();
 
-		// Make sure that only input2 function gets the specific binding property set on it.
-		final StreamsBuilderFactoryBean input1SBFB = applicationContext.getBean("&stream-builder-input1", StreamsBuilderFactoryBean.class);
-		final Properties streamsConfiguration1 = input1SBFB.getStreamsConfiguration();
-		assertThat(streamsConfiguration1.containsKey("spring.json.value.type.method")).isFalse();
+			// Make sure that only input2 function gets the specific binding property set on it.
+			final StreamsBuilderFactoryBean input1SBFB = applicationContext.getBean("&stream-builder-input1", StreamsBuilderFactoryBean.class);
+			final Properties streamsConfiguration1 = input1SBFB.getStreamsConfiguration();
+			assertThat(streamsConfiguration1.containsKey("spring.json.value.type.method")).isFalse();
 
-		final StreamsBuilderFactoryBean input2SBFB = applicationContext.getBean("&stream-builder-input2", StreamsBuilderFactoryBean.class);
-		final Properties streamsConfiguration2 = input2SBFB.getStreamsConfiguration();
-		assertThat(streamsConfiguration2.containsKey("spring.json.value.type.method")).isTrue();
+			final StreamsBuilderFactoryBean input2SBFB = applicationContext.getBean("&stream-builder-input2", StreamsBuilderFactoryBean.class);
+			final Properties streamsConfiguration2 = input2SBFB.getStreamsConfiguration();
+			assertThat(streamsConfiguration2.containsKey("spring.json.value.type.method")).isTrue();
 
-		final StreamsBuilderFactoryBean input3SBFB = applicationContext.getBean("&stream-builder-input3", StreamsBuilderFactoryBean.class);
-		final Properties streamsConfiguration3 = input3SBFB.getStreamsConfiguration();
-		assertThat(streamsConfiguration3.containsKey("spring.json.value.type.method")).isFalse();
-		applicationContext.getBean(KeyValueSerdeResolver.class);
+			final StreamsBuilderFactoryBean input3SBFB = applicationContext.getBean("&stream-builder-input3", StreamsBuilderFactoryBean.class);
+			final Properties streamsConfiguration3 = input3SBFB.getStreamsConfiguration();
+			assertThat(streamsConfiguration3.containsKey("spring.json.value.type.method")).isFalse();
+			applicationContext.getBean(KeyValueSerdeResolver.class);
 
-		//TODO: In Kafka Streams 3.1, taskTopology field is removed. Re-evaluate this testing strategy.
-//		String configuredSerdeTypeResolver = (String) new DirectFieldAccessor(input2SBFB.getKafkaStreams())
-//				.getPropertyValue("taskTopology.processorNodes[0].valDeserializer.typeResolver.arg$2");
-//
-//		assertThat(this.getClass().getName() + ".determineType").isEqualTo(configuredSerdeTypeResolver);
-//
-//		String configuredKeyDeserializerFieldName = ((String) new DirectFieldAccessor(input2SBFB.getKafkaStreams())
-//				.getPropertyValue("taskTopology.processorNodes[0].keyDeserializer.typeMapper.classIdFieldName"));
-//		assertThat(DefaultJackson2JavaTypeMapper.KEY_DEFAULT_CLASSID_FIELD_NAME).isEqualTo(configuredKeyDeserializerFieldName);
-//
-//		String configuredValueDeserializerFieldName = ((String) new DirectFieldAccessor(input2SBFB.getKafkaStreams())
-//				.getPropertyValue("taskTopology.processorNodes[0].valDeserializer.typeMapper.classIdFieldName"));
-//		assertThat(DefaultJackson2JavaTypeMapper.DEFAULT_CLASSID_FIELD_NAME).isEqualTo(configuredValueDeserializerFieldName);
-
-		applicationContext.close();
+			//TODO: In Kafka Streams 3.1, taskTopology field is removed. Re-evaluate this testing strategy.
+	//		String configuredSerdeTypeResolver = (String) new DirectFieldAccessor(input2SBFB.getKafkaStreams())
+	//				.getPropertyValue("taskTopology.processorNodes[0].valDeserializer.typeResolver.arg$2");
+	//
+	//		assertThat(this.getClass().getName() + ".determineType").isEqualTo(configuredSerdeTypeResolver);
+	//
+	//		String configuredKeyDeserializerFieldName = ((String) new DirectFieldAccessor(input2SBFB.getKafkaStreams())
+	//				.getPropertyValue("taskTopology.processorNodes[0].keyDeserializer.typeMapper.classIdFieldName"));
+	//		assertThat(DefaultJackson2JavaTypeMapper.KEY_DEFAULT_CLASSID_FIELD_NAME).isEqualTo(configuredKeyDeserializerFieldName);
+	//
+	//		String configuredValueDeserializerFieldName = ((String) new DirectFieldAccessor(input2SBFB.getKafkaStreams())
+	//				.getPropertyValue("taskTopology.processorNodes[0].valDeserializer.typeMapper.classIdFieldName"));
+	//		assertThat(DefaultJackson2JavaTypeMapper.DEFAULT_CLASSID_FIELD_NAME).isEqualTo(configuredValueDeserializerFieldName);
+		}
 	}
 
 	public static JavaType determineType(byte[] data, Headers headers) {
