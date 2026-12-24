@@ -59,6 +59,7 @@ import org.springframework.cloud.stream.binder.kafka.provisioning.KafkaTopicProv
 import org.springframework.cloud.stream.binder.kafka.utils.DlqPartitionFunction;
 import org.springframework.cloud.stream.config.ListenerContainerCustomizer;
 import org.springframework.cloud.stream.provisioning.ConsumerDestination;
+import org.springframework.cloud.stream.provisioning.ProducerDestination;
 import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.integration.channel.DirectChannel;
 import org.springframework.integration.test.util.TestUtils;
@@ -483,6 +484,39 @@ class KafkaBinderUnitTests {
 		binding.unbind();
 		verify(dlqProducerFactory, times(1)).destroy();
 		context.close();
+	}
+
+	@Test
+	void producerFactoryDestroyedWhenProducerBindingFails() {
+		AtomicReference<DefaultKafkaProducerFactory<byte[], byte[]>> capturedFactory = new AtomicReference<>();
+		KafkaTopicProvisioner provisioningProvider = mock(KafkaTopicProvisioner.class);
+		given(provisioningProvider.getPartitionInfoForProducer(anyString(), any(), any()))
+				.willThrow(new IllegalStateException("Failed to obtain partition information"));
+		KafkaMessageChannelBinder binder = new KafkaMessageChannelBinder(
+				new KafkaBinderConfigurationProperties(new TestKafkaProperties(), mock(ObjectProvider.class)),
+				provisioningProvider) {
+
+			@Override
+			protected DefaultKafkaProducerFactory<byte[], byte[]> getProducerFactory(String transactionIdPrefix,
+					ExtendedProducerProperties<KafkaProducerProperties> producerProperties, String beanName,
+					String destination) {
+				DefaultKafkaProducerFactory<byte[], byte[]> factory = spy(
+						super.getProducerFactory(transactionIdPrefix, producerProperties, beanName, destination));
+				capturedFactory.set(factory);
+				return factory;
+			}
+
+		};
+		ProducerDestination destination = mock(ProducerDestination.class);
+		given(destination.getName()).willReturn("producer-binding-fails-topic");
+
+		assertThatThrownBy(() -> binder.createProducerMessageHandler(destination,
+				new ExtendedProducerProperties<>(new KafkaProducerProperties()), new DirectChannel(), null))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessage("Failed to obtain partition information");
+
+		assertThat(capturedFactory.get()).isNotNull();
+		verify(capturedFactory.get(), times(1)).destroy();
 	}
 
 	private ExtendedConsumerProperties<KafkaConsumerProperties> dlqConsumerProperties() {
