@@ -65,6 +65,7 @@
 **** xref:kafka/kafka-binder/dlq.adoc[]
 **** xref:kafka/kafka-binder/dlq-partition.adoc[]
 **** xref:kafka/kafka-binder/partitions.adoc[]
+**** xref:kafka/kafka-binder/long-running-functions.adoc[]
 *** Kafka Stream Binder
 **** xref:kafka/kafka-streams-binder/usage.adoc[]
 **** xref:kafka/kafka-streams-binder/overview.adoc[]
