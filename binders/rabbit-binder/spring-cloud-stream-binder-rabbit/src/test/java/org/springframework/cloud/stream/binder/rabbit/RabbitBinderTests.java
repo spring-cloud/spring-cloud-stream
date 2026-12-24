@@ -23,6 +23,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -37,6 +38,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
 import java.util.zip.Deflater;
@@ -97,6 +99,7 @@ import org.springframework.cloud.stream.binder.PartitionKeyExtractorStrategy;
 import org.springframework.cloud.stream.binder.PartitionSelectorStrategy;
 import org.springframework.cloud.stream.binder.PartitionTestSupport;
 import org.springframework.cloud.stream.binder.PollableSource;
+import org.springframework.cloud.stream.binder.RateLimitedException;
 import org.springframework.cloud.stream.binder.RequeueCurrentMessageException;
 import org.springframework.cloud.stream.binder.Spy;
 import org.springframework.cloud.stream.binder.rabbit.properties.RabbitCommonProperties.QuorumConfig;
@@ -1108,6 +1111,44 @@ class RabbitBinderTests extends
 		assertThat(context.containsBean(TEST_PREFIX + "dlqtest.default.dlq")).isFalse();
 
 		verifyAutoDeclareContextClear(binder);
+	}
+
+	@Test
+	void rateLimitedMessageIsRedeliveredWithoutCountingAttemptOrDlq() throws Exception {
+		RabbitTestBinder binder = getBinder();
+		ExtendedConsumerProperties<RabbitConsumerProperties> consumerProperties = createConsumerProperties();
+		consumerProperties.getExtension().setPrefix(TEST_PREFIX);
+		consumerProperties.getExtension().setAutoBindDlq(true);
+		consumerProperties.getExtension().setDurableSubscription(true);
+		consumerProperties.setMaxAttempts(2);
+		consumerProperties.setBackOffInitialInterval(100);
+		DirectChannel moduleInputChannel = createBindableChannel("input",
+				createConsumerBindingProperties(consumerProperties));
+		moduleInputChannel.setBeanName("rateLimitTest");
+		AtomicInteger invocations = new AtomicInteger();
+		List<Long> timestamps = Collections.synchronizedList(new ArrayList<>());
+		CountDownLatch processed = new CountDownLatch(1);
+		moduleInputChannel.subscribe(message -> {
+			timestamps.add(System.nanoTime());
+			// 3 rate-limited calls > maxAttempts (2): without the feature this would be dead-lettered
+			if (invocations.incrementAndGet() <= 3) {
+				throw new RateLimitedException(Duration.ofMillis(200), "429 Too Many Requests");
+			}
+			processed.countDown();
+		});
+		Binding<MessageChannel> consumerBinding = binder.bindConsumer("ratelimit.0",
+				"tgroup", moduleInputChannel, consumerProperties);
+
+		RabbitTemplate template = new RabbitTemplate(this.rabbitTestSupport.getResource());
+		template.convertAndSend(TEST_PREFIX + "ratelimit.0", "", "foo");
+
+		assertThat(processed.await(20, TimeUnit.SECONDS)).isTrue();
+		assertThat(invocations.get()).isEqualTo(4);
+		assertThat(TimeUnit.NANOSECONDS.toMillis(timestamps.get(timestamps.size() - 1) - timestamps.get(0)))
+				.isGreaterThanOrEqualTo(600);
+		assertThat(template.receive(TEST_PREFIX + "ratelimit.0.tgroup.dlq", 1000)).isNull();
+
+		consumerBinding.unbind();
 	}
 
 
