@@ -138,7 +138,8 @@ class KafkaStreamsBinderTombstoneTests {
 			template.sendDefault("foobar");
 			ConsumerRecord<String, String> cr = KafkaTestUtils.getSingleRecord(consumer,
 					out);
-			assertThat(cr.value().contains("\"word\":\"foobar\",\"count\":1")).isTrue();
+			// the JSON property order of WordCount is not fixed, so check each property on its own
+			assertThat(cr.value()).contains("\"word\":\"foobar\"").containsPattern("\"count\":1[,}]");
 		}
 		finally {
 			pf.destroy();

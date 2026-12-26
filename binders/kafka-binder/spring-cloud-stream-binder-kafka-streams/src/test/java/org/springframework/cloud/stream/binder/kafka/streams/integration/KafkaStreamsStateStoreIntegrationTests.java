@@ -104,8 +104,10 @@ class KafkaStreamsStateStoreIntegrationTests {
 						+ "=org.apache.kafka.common.serialization.Serdes$StringSerde",
 				"--spring.cloud.stream.kafka.streams.binder.configuration.default.value.serde"
 						+ "=org.apache.kafka.common.serialization.Serdes$StringSerde",
+				// own application.id: a closed application does not leave the consumer group right away,
+				// so sharing the id with testKstreamStateStore delays that test's partition assignment
 				"--spring.cloud.stream.kafka.streams.bindings.input1.consumer.applicationId"
-						+ "=KafkaStreamsStateStoreIntegrationTests-abc",
+						+ "=KafkaStreamsStateStoreIntegrationTests-multiple-inputs",
 				"--spring.cloud.stream.kafka.streams.binder.brokers="
 						+ embeddedKafka.getBrokersAsString());
 		try {

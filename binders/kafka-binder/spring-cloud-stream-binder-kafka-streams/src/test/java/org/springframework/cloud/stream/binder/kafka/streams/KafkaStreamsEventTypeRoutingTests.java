@@ -16,6 +16,7 @@
 
 package org.springframework.cloud.stream.binder.kafka.streams;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -133,7 +134,8 @@ class KafkaStreamsEventTypeRoutingTests {
 				final ProducerRecord<Integer, Foo> producerRecord4 = new ProducerRecord<>("foo-1", 0, 59, foo4, headers1);
 				template.send(producerRecord4);
 
-				final ConsumerRecords<Integer, Foo> records = KafkaTestUtils.getRecords(consumer);
+				// the three routed records do not always arrive in a single poll, so wait until all of them are received
+				final ConsumerRecords<Integer, Foo> records = KafkaTestUtils.getRecords(consumer, Duration.ofSeconds(60), 3);
 
 				assertThat(records.count()).isEqualTo(3);
 
