@@ -26,6 +26,7 @@ import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
 import io.micrometer.tracing.brave.bridge.BraveFinishedSpan;
 import io.micrometer.tracing.test.simple.SpansAssert;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.micrometer.tracing.test.autoconfigure.AutoConfigureTracing;
 import org.testcontainers.containers.RabbitMQContainer;
@@ -67,6 +68,12 @@ public class RabbitMultiBinderObservationDisabledTests {
 
 	@Autowired
 	TestConfiguration testConfiguration;
+
+	@BeforeEach
+	void clearSpans() {
+		// SPANS is static, so it still holds the spans of an earlier run of this test in the same JVM
+		SPANS.clear();
+	}
 
 	@DynamicPropertySource
 	static void rabbitProperties(DynamicPropertyRegistry registry) {

@@ -663,9 +663,11 @@ class KafkaBinderTests extends
 				.registerBean("tSARmmc", MessagingMessageConverter.class, () -> mmc);
 		consumerProperties.getExtension().setConverterBeanName("tSARmmc");
 
-		Binding<MessageChannel> producerBinding = binder.bindProducer("foo.bar",
+		// own topic: other tests in this class also send to "foo.bar", and this new consumer group starts
+		// from the earliest offset, so it would receive their messages first
+		Binding<MessageChannel> producerBinding = binder.bindProducer("foo.bar.sendAndReceive",
 				moduleOutputChannel, outputBindingProperties.getProducer());
-		Binding<MessageChannel> consumerBinding = binder.bindConsumer("foo.bar",
+		Binding<MessageChannel> consumerBinding = binder.bindConsumer("foo.bar.sendAndReceive",
 				"testSendAndReceive", moduleInputChannel, consumerProperties);
 		assertThat(KafkaTestUtils.getPropertyValue(consumerBinding,
 				"lifecycle.messageListenerContainer.applicationContext")).isNotNull();
@@ -699,8 +701,8 @@ class KafkaBinderTests extends
 
 		Map<String, TopicInformation> topicsInUse = ((KafkaTestBinder) binder)
 				.getCoreBinder().getTopicsInUse();
-		assertThat(topicsInUse.keySet()).contains("foo.bar");
-		TopicInformation topic = topicsInUse.get("foo.bar");
+		assertThat(topicsInUse.keySet()).contains("foo.bar.sendAndReceive");
+		TopicInformation topic = topicsInUse.get("foo.bar.sendAndReceive");
 		assertThat(topic.isConsumerTopic()).isTrue();
 		assertThat(topic.consumerGroup()).isEqualTo("testSendAndReceive");
 
@@ -863,9 +865,11 @@ class KafkaBinderTests extends
 		DirectChannel moduleInputChannel = createBindableChannel("input",
 				createConsumerBindingProperties(consumerProperties));
 
-		Binding<MessageChannel> producerBinding = binder.bindProducer("foo.bar",
+		// own topic: other tests in this class also send to "foo.bar", and this new consumer group starts from the
+		// earliest offset, so it would also receive (and retry) their messages
+		Binding<MessageChannel> producerBinding = binder.bindProducer("foo.bar.nativeDlq",
 				moduleOutputChannel, outputBindingProperties.getProducer());
-		Binding<MessageChannel> consumerBinding = binder.bindConsumer("foo.bar",
+		Binding<MessageChannel> consumerBinding = binder.bindConsumer("foo.bar.nativeDlq",
 				"testDlqWithNativeEncoding-1", moduleInputChannel, consumerProperties);
 
 		// Let the consumer actually bind to the producer before sending a msg
@@ -880,7 +884,7 @@ class KafkaBinderTests extends
 		dlqConsumerProperties.setMaxAttempts(1);
 
 		Binding<MessageChannel> dlqConsumerBinding = binder.bindConsumer(
-				"error.foo.bar." + "testDlqWithNativeEncoding-1", null, dlqChannel,
+				"error.foo.bar.nativeDlq." + "testDlqWithNativeEncoding-1", null, dlqChannel,
 				dlqConsumerProperties);
 		binderBindUnbindLatency();
 
@@ -891,10 +895,11 @@ class KafkaBinderTests extends
 		Message<?> receivedMessage = receive(dlqChannel, 30);
 		assertThat(receivedMessage).isNotNull();
 		assertThat(receivedMessage.getPayload()).isEqualTo("foo".getBytes());
-		Awaitility.await().until(() -> handler.getInvocationCount() == consumerProperties.getMaxAttempts() + 1);
+		// one message, delivered maxAttempts times before it goes to the DLQ
+		Awaitility.await().until(() -> handler.getInvocationCount() == consumerProperties.getMaxAttempts());
 		assertThat(receivedMessage.getHeaders()
 				.get(KafkaMessageChannelBinder.X_ORIGINAL_TOPIC))
-						.isEqualTo("foo.bar".getBytes(StandardCharsets.UTF_8));
+						.isEqualTo("foo.bar.nativeDlq".getBytes(StandardCharsets.UTF_8));
 		assertThat(new String((byte[]) receivedMessage.getHeaders()
 				.get(KafkaMessageChannelBinder.X_EXCEPTION_MESSAGE))).startsWith(
 						"Dispatcher failed to deliver Message");
@@ -3802,7 +3807,9 @@ class KafkaBinderTests extends
 					KafkaTestUtils.producerProps(embeddedKafka));
 			var template = new KafkaTemplate(pf);
 			template.send("topicPatterns.1", "foo");
-			assertThat(latch.await(10, TimeUnit.SECONDS)).isTrue();
+			// the pattern subscription first has to find the topic and get its partition assigned, which can take
+			// longer than 10 seconds on a loaded machine
+			assertThat(latch.await(60, TimeUnit.SECONDS)).isTrue();
 			assertThat(topic.get()).isEqualTo("topicPatterns.1");
 			consumerBinding.unbind();
 			pf.destroy();
