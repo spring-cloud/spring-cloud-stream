@@ -27,11 +27,13 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.cloud.stream.binding.BindingService;
 import org.springframework.cloud.stream.binding.BindingsLifecycleController;
 import org.springframework.cloud.stream.endpoint.BindingsEndpoint;
+import org.springframework.cloud.stream.endpoint.BindingsTopologyEndpoint;
 import org.springframework.context.annotation.Bean;
 
 /**
  * @author Oleg Zhurakousky
  * @author Soby Chacko
+ * @author Oleksii Fenin
  * @since 2.0
  */
 @AutoConfiguration
@@ -47,6 +49,13 @@ public class BindingsEndpointAutoConfiguration {
 											ObjectProvider<SanitizingFunction> sanitizingFunctions) {
 		return new BindingsEndpoint(bindingsLifecycleController, sanitizingFunctions.orderedStream().toList(),
 			bindingsLifecycleController.getObjectMapper());
+	}
+
+	@Bean
+	@ConditionalOnAvailableEndpoint
+	public BindingsTopologyEndpoint bindingsTopologyEndpoint(BindingsLifecycleController bindingsLifecycleController,
+			ObjectProvider<SanitizingFunction> sanitizingFunctions) {
+		return new BindingsTopologyEndpoint(bindingsLifecycleController, sanitizingFunctions.orderedStream().toList());
 	}
 
 }

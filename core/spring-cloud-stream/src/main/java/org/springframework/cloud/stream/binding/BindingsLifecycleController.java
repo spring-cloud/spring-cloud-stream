@@ -19,6 +19,7 @@ package org.springframework.cloud.stream.binding;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -34,8 +35,10 @@ import org.springframework.beans.BeansException;
 import org.springframework.beans.DirectFieldAccessor;
 import org.springframework.cloud.stream.binder.Binding;
 import org.springframework.cloud.stream.binder.DefaultBinderFactory;
+import org.springframework.cloud.stream.binder.DefaultBinding;
 import org.springframework.cloud.stream.binder.ExpressionSerializer;
 import org.springframework.cloud.stream.binder.ExtendedPropertiesBinder;
+import org.springframework.cloud.stream.config.BinderProperties;
 import org.springframework.cloud.stream.config.BindingProperties;
 import org.springframework.cloud.stream.config.BindingServiceProperties;
 import org.springframework.cloud.stream.function.BindableFunctionProxyFactory;
@@ -57,6 +60,7 @@ import org.springframework.util.CollectionUtils;
  * @author Oleg Zhurakousky
  * @author Soby Chacko
  * @author Ngoc Nhan
+ * @author Oleksii Fenin
  * @since 3.x
  */
 public class BindingsLifecycleController implements ApplicationContextAware {
@@ -303,9 +307,63 @@ public class BindingsLifecycleController implements ApplicationContextAware {
 		return this.locateBinding(name);
 	}
 
+	/**
+	 * Describes the event topology of the application: for every binding, its direction, destination,
+	 * group, binder, content type and the function it belongs to.
+	 * @return one {@link BindingTopology} per binding, input bindings first
+	 * @since 5.1.1
+	 */
+	public List<BindingTopology> queryTopology() {
+		BindingServiceProperties bindingServiceProperties = this.applicationContext.getBean(BindingServiceProperties.class);
+		Map<String, String> functionDefinitions = functionDefinitionsByBindingName();
+		List<BindingTopology> topology = new ArrayList<>();
+		for (Binding<?> binding : gatherInputBindings()) {
+			topology.add(describe(binding, BindingTopology.INPUT, bindingServiceProperties, functionDefinitions));
+		}
+		for (Binding<?> binding : gatherOutputBindings()) {
+			topology.add(describe(binding, BindingTopology.OUTPUT, bindingServiceProperties, functionDefinitions));
+		}
+		return topology;
+	}
+
 	@Override
 	public void setApplicationContext(ApplicationContext applicationContext) throws BeansException {
 		this.applicationContext = applicationContext;
+	}
+
+	private BindingTopology describe(Binding<?> binding, String direction,
+			BindingServiceProperties bindingServiceProperties, Map<String, String> functionDefinitions) {
+
+		String bindingName = binding.getBindingName();
+		// read the existing properties: getBindingProperties(..) would register properties for an unknown name
+		BindingProperties bindingProperties = bindingServiceProperties.getBindings().get(bindingName);
+		// some binders, e.g. Kafka Streams, name the binding after the binding name rather than the destination
+		String destination = bindingProperties != null && bindingProperties.getDestination() != null
+				? bindingProperties.getDestination() : binding.getName();
+		String group = null;
+		if (BindingTopology.INPUT.equals(direction)) {
+			group = bindingProperties != null ? bindingProperties.getGroup()
+					: (binding instanceof DefaultBinding<?> defaultBinding ? defaultBinding.getGroup() : null);
+		}
+		String binderName = binding.getBinderName();
+		BinderProperties binderProperties = binderName != null ? bindingServiceProperties.getBinders().get(binderName) : null;
+		String binderType = binderProperties != null && binderProperties.getType() != null
+				? binderProperties.getType() : binding.getBinderType();
+		return new BindingTopology(bindingName, direction, destination, group, binderName, binderType,
+				bindingProperties != null ? bindingProperties.getContentType() : null,
+				functionDefinitions.get(bindingName));
+	}
+
+	private Map<String, String> functionDefinitionsByBindingName() {
+		Map<String, String> functionDefinitions = new HashMap<>();
+		// singletons only and no eager initialization, so that reading the topology does not create beans
+		for (Bindable bindable : this.applicationContext.getBeansOfType(Bindable.class, false, false).values()) {
+			if (bindable instanceof BindableFunctionProxyFactory proxyFactory && proxyFactory.isFunctionExist()) {
+				Stream.concat(proxyFactory.getInputs().stream(), proxyFactory.getOutputs().stream())
+					.forEach(bindingName -> functionDefinitions.put(bindingName, proxyFactory.getFunctionDefinition()));
+			}
+		}
+		return functionDefinitions;
 	}
 
 	private void defineBinding(BindableFunctionProxyFactory bindingProxyFactory) {
