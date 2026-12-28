@@ -17,6 +17,8 @@
 package org.springframework.cloud.stream.binder.test;
 
 import java.lang.reflect.Method;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import java.util.function.Function;
 
 import org.junit.jupiter.api.Test;
@@ -111,6 +113,25 @@ class TestChannelBinderTests {
 		}
 	}
 
+	@Test
+	void unlistedExceptionIsRetriedWithRetryableExceptions() {
+		try (ConfigurableApplicationContext context = new SpringApplicationBuilder(
+			TestChannelBinderConfiguration.getCompleteConfiguration(FailingConfiguration.class))
+			.web(WebApplicationType.NONE).run("--spring.jmx.enabled=false",
+				"--spring.cloud.function.definition=processData",
+				"--spring.cloud.stream.bindings.processData-in-0.consumer.backOffInitialInterval=1",
+				"--spring.cloud.stream.bindings.processData-in-0.consumer.retryableExceptions.java.lang.IllegalStateException=true",
+				"--spring.cloud.stream.bindings.processData-in-0.consumer.retryableExceptions.java.lang.IllegalArgumentException=false")) {
+
+			InputDestination input = context.getBean(InputDestination.class);
+			FailingConfiguration configuration = context.getBean(FailingConfiguration.class);
+
+			assertThat(configuration.attempts(input, new IllegalStateException())).isEqualTo(3);
+			assertThat(configuration.attempts(input, new IllegalArgumentException())).isEqualTo(1);
+			assertThat(configuration.attempts(input, new UnsupportedOperationException())).isEqualTo(3);
+		}
+	}
+
 	@EnableAutoConfiguration
 	public static class SampleConfiguration {
 
@@ -122,6 +143,29 @@ class TestChannelBinderTests {
 		@Bean
 		public Function<String, String> echo() {
 			return value -> value;
+		}
+	}
+
+	@EnableAutoConfiguration
+	public static class FailingConfiguration {
+
+		private final AtomicInteger attempts = new AtomicInteger();
+
+		private RuntimeException failure;
+
+		@Bean
+		public Consumer<String> processData() {
+			return value -> {
+				this.attempts.incrementAndGet();
+				throw this.failure;
+			};
+		}
+
+		int attempts(InputDestination input, RuntimeException failure) {
+			this.failure = failure;
+			this.attempts.set(0);
+			input.send(new GenericMessage<>("data".getBytes()), "processData-in-0");
+			return this.attempts.get();
 		}
 	}
 }
