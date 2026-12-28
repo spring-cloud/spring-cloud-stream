@@ -49,6 +49,18 @@ class KafkaBinderConfigurationPropertiesTest {
 	}
 
 	@Test
+	void offsetLagMetricsEnabledByDefaultAndCanBeDisabled() {
+		KafkaBinderConfigurationProperties.Metrics metrics =
+			new KafkaBinderConfigurationProperties.Metrics();
+
+		assertThat(metrics.isOffsetLagMetricsEnabled()).isTrue();
+
+		metrics.setOffsetLagMetricsEnabled(false);
+
+		assertThat(metrics.isOffsetLagMetricsEnabled()).isFalse();
+	}
+
+	@Test
 	void transactionMaxAgeCanBeConfigured() {
 		KafkaBinderConfigurationProperties.Transaction transaction =
 			new KafkaBinderConfigurationProperties.Transaction();

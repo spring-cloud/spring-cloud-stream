@@ -129,6 +129,12 @@ public class KafkaBinderMetrics
 
 	@Override
 	public void bindTo(MeterRegistry registry) {
+		if (this.binderConfigurationProperties.getMetrics().isOffsetLagMetricsEnabled()) {
+			bindOffsetLagMetrics(registry);
+		}
+	}
+
+	private void bindOffsetLagMetrics(MeterRegistry registry) {
 		/*
 		 * We can't just replace one scheduler with another.
 		 * Before and even after the old one is gathered by GC, it's threads still exist, consume memory and CPU resources to switch contexts.
