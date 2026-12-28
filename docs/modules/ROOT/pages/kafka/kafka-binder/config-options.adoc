@@ -244,6 +244,7 @@ See  xref:kafka/kafka-binder/dlq-partition.adoc[dlq partition selection] for how
 If publishing to the DLQ topic fails (for example, the DLQ topic is unavailable), the failure is propagated to the listener container instead of being only logged, and the record is not acknowledged in the manual acknowledgment modes.
 The container's error handler then decides what happens next; the default one redelivers the record a limited number of times and then skips it.
 To keep redelivering until the DLQ is available, provide your own `CommonErrorHandler` through `commonErrorHandlerBeanName`.
+For a polled consumer, a record that could not be published to the DLQ is requeued, so a later poll returns it again, unless `autoCommitOnError` is `true`.
 **Not allowed when `destinationIsPattern` is `true`.**
 +
 Default: `false`.
