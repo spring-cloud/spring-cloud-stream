@@ -112,17 +112,19 @@ class KafkaStreamsBinderHealthIndicatorTests {
 
 	@Test
 	public void healthIndicatorDownTest() throws Exception {
-		try (ConfigurableApplicationContext context = singleStream("ApplicationHealthTest-xyzabc")) {
+		// own input topic: the record with id 124 stops the stream, so it must not be left on "in", which the UP tests
+		// read from the earliest offset
+		try (ConfigurableApplicationContext context = singleStream("ApplicationHealthTest-xyzabc", "in-down")) {
 			receive(context,
-					Lists.newArrayList(new ProducerRecord<>("in", "{\"id\":\"123\"}"),
-							new ProducerRecord<>("in", "{\"id\":\"124\"}")),
+					Lists.newArrayList(new ProducerRecord<>("in-down", "{\"id\":\"123\"}"),
+							new ProducerRecord<>("in-down", "{\"id\":\"124\"}")),
 					Status.DOWN, "out");
 		}
 	}
 
 	@Test
 	public void healthIndicatorUpMultipleKStreamsTest() throws Exception {
-		try (ConfigurableApplicationContext context = multipleStream()) {
+		try (ConfigurableApplicationContext context = multipleStream("in", "in2", "-xyz")) {
 			receive(context,
 					Lists.newArrayList(new ProducerRecord<>("in", "{\"id\":\"123\"}"),
 							new ProducerRecord<>("in2", "{\"id\":\"123\"}")),
@@ -132,10 +134,11 @@ class KafkaStreamsBinderHealthIndicatorTests {
 
 	@Test
 	public void healthIndicatorDownMultipleKStreamsTest() throws Exception {
-		try (ConfigurableApplicationContext context = multipleStream()) {
+		// own input topics and application ids, as in healthIndicatorDownTest
+		try (ConfigurableApplicationContext context = multipleStream("in-down", "in2-down", "-down")) {
 			receive(context,
-					Lists.newArrayList(new ProducerRecord<>("in", "{\"id\":\"123\"}"),
-							new ProducerRecord<>("in2", "{\"id\":\"124\"}")),
+					Lists.newArrayList(new ProducerRecord<>("in-down", "{\"id\":\"123\"}"),
+							new ProducerRecord<>("in2-down", "{\"id\":\"124\"}")),
 					Status.DOWN, "out", "out2");
 		}
 	}
@@ -206,12 +209,16 @@ class KafkaStreamsBinderHealthIndicatorTests {
 	}
 
 	private ConfigurableApplicationContext singleStream(String applicationId) {
+		return singleStream(applicationId, "in");
+	}
+
+	private ConfigurableApplicationContext singleStream(String applicationId, String input) {
 		SpringApplication app = new SpringApplication(KStreamApplication.class);
 		app.setWebApplicationType(WebApplicationType.NONE);
 		return app.run("--server.port=0", "--spring.jmx.enabled=false",
 				"--spring.cloud.stream.function.bindings.process-in-0=input",
 				"--spring.cloud.stream.function.bindings.process-out-0=output",
-				"--spring.cloud.stream.bindings.input.destination=in",
+				"--spring.cloud.stream.bindings.input.destination=" + input,
 				"--spring.cloud.stream.bindings.output.destination=out",
 				"--spring.cloud.stream.kafka.streams.binder.configuration.commit.interval.ms=1000",
 				"--spring.cloud.stream.kafka.streams.binder.configuration.default.key.serde="
@@ -245,7 +252,7 @@ class KafkaStreamsBinderHealthIndicatorTests {
 			"--spring.cloud.stream.kafka.streams.binder.brokers=localhost:65535");
 	}
 
-	private ConfigurableApplicationContext multipleStream() {
+	private ConfigurableApplicationContext multipleStream(String input, String input2, String applicationIdSuffix) {
 		System.setProperty("logging.level.org.apache.kafka", "OFF");
 		SpringApplication app = new SpringApplication(AnotherKStreamApplication.class);
 		app.setWebApplicationType(WebApplicationType.NONE);
@@ -255,9 +262,9 @@ class KafkaStreamsBinderHealthIndicatorTests {
 				"--spring.cloud.stream.function.bindings.process-out-0=output",
 				"--spring.cloud.stream.function.bindings.process2-in-0=input2",
 				"--spring.cloud.stream.function.bindings.process2-out-0=output2",
-				"--spring.cloud.stream.bindings.input.destination=in",
+				"--spring.cloud.stream.bindings.input.destination=" + input,
 				"--spring.cloud.stream.bindings.output.destination=out",
-				"--spring.cloud.stream.bindings.input2.destination=in2",
+				"--spring.cloud.stream.bindings.input2.destination=" + input2,
 				"--spring.cloud.stream.bindings.output2.destination=out2",
 				"--spring.cloud.stream.kafka.streams.binder.configuration.commit.interval.ms=1000",
 				"--spring.cloud.stream.kafka.streams.binder.configuration.default.key.serde="
@@ -265,9 +272,9 @@ class KafkaStreamsBinderHealthIndicatorTests {
 				"--spring.cloud.stream.kafka.streams.binder.configuration.default.value.serde="
 						+ "org.apache.kafka.common.serialization.Serdes$StringSerde",
 				"--spring.cloud.stream.kafka.streams.bindings.input.consumer.applicationId="
-						+ "ApplicationHealthTest-xyz",
+						+ "ApplicationHealthTest" + applicationIdSuffix,
 				"--spring.cloud.stream.kafka.streams.bindings.input2.consumer.applicationId="
-						+ "ApplicationHealthTest2-xyz",
+						+ "ApplicationHealthTest2" + applicationIdSuffix,
 				"--spring.cloud.stream.kafka.streams.binder.brokers="
 						+ embeddedKafka.getBrokersAsString());
 	}

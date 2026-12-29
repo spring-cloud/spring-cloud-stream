@@ -147,8 +147,9 @@ class MultipleFunctionsInSameAppTests {
 				"--server.port=0",
 				"--spring.jmx.enabled=false",
 				"--spring.cloud.function.definition=processItem;analyze",
-				"--spring.cloud.stream.bindings.processItem-in-0.destination=purchases",
-				"--spring.cloud.stream.kafka.streams.bindings.processItem-in-0.consumer.startOffset=latest",
+				// own input topic, read from the earliest offset: with startOffset=latest on the shared "purchases"
+				// topic, a record sent before the partition is assigned was skipped (the test only waited 1 s)
+				"--spring.cloud.stream.bindings.processItem-in-0.destination=purchases-multi-binders",
 				"--spring.cloud.stream.bindings.processItem-in-0.binder=kafka1",
 				"--spring.cloud.stream.bindings.processItem-out-0.destination=coffee",
 				"--spring.cloud.stream.bindings.processItem-out-0.binder=kafka1",
@@ -169,7 +170,7 @@ class MultipleFunctionsInSameAppTests {
 				"--spring.cloud.stream.binders.kafka2.environment.spring.cloud.stream.kafka.streams.binder.configuration.client.id=analyze-client")) {
 
 			Thread.sleep(1000);
-			receiveAndValidate(embeddedKafka, "purchases", "coffee", "electronics");
+			receiveAndValidate(embeddedKafka, "purchases-multi-binders", "coffee", "electronics");
 
 			StreamsBuilderFactoryBean processStreamsBuilderFactoryBean = context
 					.getBean("&stream-builder-processItem", StreamsBuilderFactoryBean.class);

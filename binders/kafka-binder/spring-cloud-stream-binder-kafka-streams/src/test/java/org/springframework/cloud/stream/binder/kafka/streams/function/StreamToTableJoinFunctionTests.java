@@ -136,8 +136,10 @@ class StreamToTableJoinFunctionTests {
 
 		try (ConfigurableApplicationContext ignored = app.run("--server.port=0",
 				"--spring.jmx.enabled=false",
-				"--spring.cloud.stream.bindings.process-in-0.destination=user-clicks-1",
-				"--spring.cloud.stream.bindings.process-in-1.destination=user-regions-1",
+				// own input topics: streamToTable and streamToTableBiFunction read user-clicks-1 and user-regions-1
+				// from the earliest offset, so a click sent here would be counted in their totals
+				"--spring.cloud.stream.bindings.process-in-0.destination=user-clicks-biconsumer",
+				"--spring.cloud.stream.bindings.process-in-1.destination=user-regions-biconsumer",
 				"--spring.cloud.stream.kafka.streams.binder.configuration.default.key.serde" +
 						"=org.apache.kafka.common.serialization.Serdes$StringSerde",
 				"--spring.cloud.stream.kafka.streams.binder.configuration.default.value.serde" +
@@ -158,7 +160,7 @@ class StreamToTableJoinFunctionTests {
 
 			DefaultKafkaProducerFactory<String, String> pf1 = new DefaultKafkaProducerFactory<>(senderProps1);
 			KafkaTemplate<String, String> template1 = new KafkaTemplate<>(pf1, true);
-			template1.setDefaultTopic("user-regions-1");
+			template1.setDefaultTopic("user-regions-biconsumer");
 
 			for (KeyValue<String, String> keyValue : userRegions) {
 				template1.sendDefault(keyValue.key, keyValue.value);
@@ -175,7 +177,7 @@ class StreamToTableJoinFunctionTests {
 
 			DefaultKafkaProducerFactory<String, Long> pf = new DefaultKafkaProducerFactory<>(senderProps);
 			KafkaTemplate<String, Long> template = new KafkaTemplate<>(pf, true);
-			template.setDefaultTopic("user-clicks-1");
+			template.setDefaultTopic("user-clicks-biconsumer");
 
 			for (KeyValue<String, Long> keyValue : userClicks) {
 				template.sendDefault(keyValue.key, keyValue.value);
