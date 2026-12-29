@@ -53,7 +53,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * @author Soby Chacko
  * @author Gary Russell
  */
-@EmbeddedKafka(topics = "counts-id")
+@EmbeddedKafka(topics = {"foos", "counts-id"})
 class KafkaStreamsBinderPojoInputAndPrimitiveTypeOutputTests {
 
 	private static EmbeddedKafkaBroker embeddedKafka;
