@@ -767,7 +767,7 @@ public class KafkaMessageChannelBinder extends
 			if (!(customizer instanceof ListenerContainerWithDlqAndRetryCustomizer c)
 					|| c.retryAndDlqInBinding(destination.getName(), group)) {
 				kafkaMessageDrivenChannelAdapter
-						.setRetryTemplate(buildRetryTemplate(extendedConsumerProperties));
+						.setRetryTemplate(buildRateLimitAwareRetryTemplate(extendedConsumerProperties));
 				kafkaMessageDrivenChannelAdapter
 						.setRecoveryCallback(errorInfrastructure.getRecoverer());
 			}

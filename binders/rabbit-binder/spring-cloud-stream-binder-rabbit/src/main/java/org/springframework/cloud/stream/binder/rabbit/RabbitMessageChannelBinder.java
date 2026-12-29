@@ -539,7 +539,7 @@ public class RabbitMessageChannelBinder extends
 		ErrorInfrastructure errorInfrastructure = registerErrorInfrastructure(
 				consumerDestination, group, properties);
 		if (properties.getMaxAttempts() > 1) {
-			adapter.setRetryTemplate(buildRetryTemplate(properties));
+			adapter.setRetryTemplate(buildRateLimitAwareRetryTemplate(properties));
 			adapter.setRecoveryCallback(errorInfrastructure.getRecoverer());
 		}
 		else {
