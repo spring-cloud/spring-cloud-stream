@@ -551,6 +551,7 @@ public class RabbitMessageChannelBinder extends
 		if (properties.isBatchMode() && extension.isEnableBatching()
 				&& ContainerType.SIMPLE.equals(containerType)) {
 			adapter.setBatchMode(BatchMode.EXTRACT_PAYLOADS_WITH_HEADERS);
+			adapter.setHeaderNameForBatchedHeaders(BinderHeaders.BATCH_HEADERS);
 		}
 		if (containerType.equals(ContainerType.STREAM)) {
 			StreamUtils.configureAdapter(adapter);
