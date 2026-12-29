@@ -52,6 +52,7 @@ import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.ConsumerRecords;
+import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerConfig;
 import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.clients.producer.RecordMetadata;
@@ -83,6 +84,7 @@ import org.springframework.cloud.stream.binder.BinderException;
 import org.springframework.cloud.stream.binder.BinderHeaders;
 import org.springframework.cloud.stream.binder.Binding;
 import org.springframework.cloud.stream.binder.DefaultPollableMessageSource;
+import org.springframework.cloud.stream.binder.DlqHeadersProvider;
 import org.springframework.cloud.stream.binder.ExtendedConsumerProperties;
 import org.springframework.cloud.stream.binder.ExtendedProducerProperties;
 import org.springframework.cloud.stream.binder.HeaderMode;
@@ -1048,6 +1050,62 @@ class KafkaBinderTests extends
 
 		producerBinding.unbind();
 		consumerBinding.unbind();
+	}
+
+	@Test
+	void dlqCopiesApplicationHeadersFromWrappedException() throws Exception {
+		AbstractKafkaTestBinder binder = getBinder(createConfigurationProperties(),
+				DlqPartitionFunction.ORIGINAL_PARTITION, null);
+		ExtendedConsumerProperties<KafkaConsumerProperties> properties = createConsumerProperties();
+		properties.getExtension().setEnableDlq(true);
+		properties.setMaxAttempts(2);
+		properties.setBackOffInitialInterval(100);
+		properties.populateBindingName("dlq-headers");
+		DirectChannel input = createBindableChannel("input", createConsumerBindingProperties(properties));
+		input.subscribe(message -> {
+			throw new IllegalStateException("Function failed", new FailureWithDlqHeaders());
+		});
+
+		String topic = "dlq-headers-" + UUID.randomUUID();
+		String group = "testGroup";
+		String dlqTopic = "error." + topic + "." + group;
+		Binding<MessageChannel> binding = binder.bindConsumer(topic, group, input, properties);
+		Map<String, Object> consumerProps = KafkaTestUtils.consumerProps("dlq-headers-reader", "false", embeddedKafka);
+		var consumerFactory = new DefaultKafkaConsumerFactory<>(consumerProps, new ByteArrayDeserializer(),
+				new ByteArrayDeserializer());
+		try (var producer = new KafkaProducer<>(KafkaTestUtils.producerProps(embeddedKafka),
+				new ByteArraySerializer(), new ByteArraySerializer());
+				var consumer = consumerFactory.createConsumer()) {
+			consumer.subscribe(Collections.singletonList(dlqTopic));
+			byte[] payload = "bad output".getBytes(StandardCharsets.UTF_8);
+			var inputRecord = new ProducerRecord<byte[], byte[]>(topic, null, payload);
+			inputRecord.headers().add("app-correlation", "original".getBytes(StandardCharsets.UTF_8));
+			producer.send(inputRecord).get(10, TimeUnit.SECONDS);
+
+			ConsumerRecord<byte[], byte[]> result = KafkaTestUtils.getSingleRecord(consumer,
+					dlqTopic, Duration.ofSeconds(30));
+			assertThat(result.value()).isEqualTo(payload);
+			assertThat(result.headers().headers("app-failure-code")).singleElement()
+					.satisfies(header -> assertThat(header.value()).isEqualTo("INVALID_OUTPUT".getBytes(StandardCharsets.UTF_8)));
+			assertThat(result.headers().headers("app-correlation")).singleElement()
+					.satisfies(header -> assertThat(header.value()).isEqualTo("original".getBytes(StandardCharsets.UTF_8)));
+			assertThat(result.headers().headers(KafkaMessageChannelBinder.X_ORIGINAL_TOPIC)).singleElement()
+					.satisfies(header -> assertThat(header.value()).isEqualTo(topic.getBytes(StandardCharsets.UTF_8)));
+			assertThat(result.headers().lastHeader(BinderHeaderMapper.JSON_TYPES)).isNull();
+		}
+		finally {
+			binding.unbind();
+		}
+	}
+
+	private static final class FailureWithDlqHeaders extends RuntimeException implements DlqHeadersProvider {
+
+		@Override
+		public Map<String, String> getDlqHeaders() {
+			return Map.of("app-failure-code", "INVALID_OUTPUT", "app-correlation", "replacement",
+					KafkaMessageChannelBinder.X_ORIGINAL_TOPIC, "wrong topic", BinderHeaderMapper.JSON_TYPES, "{}");
+		}
+
 	}
 
 	@Test
