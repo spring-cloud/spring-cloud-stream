@@ -1,0 +1,83 @@
+[[long-running-functions]]
+= Long-Running Functions and Virtual Threads
+
+Functions that call an LLM or another slow remote service can take seconds per record.
+With the Kafka binder, the function is invoked on the same thread that polls the broker, so a slow function holds up the consumer.
+This page explains the settings that matter for such bindings and how to run the listener container threads of a binding as virtual threads.
+
+== How the binder consumes records
+
+For each consumer binding the binder creates a `ConcurrentMessageListenerContainer`.
+The container starts one consumer thread per unit of `concurrency`, and every consumer thread polls the broker and then calls your function for each polled record (or for the whole polled list in batch mode).
+The number of consumer threads is limited by the number of partitions: a binding with `concurrency` greater than the number of partitions of the topic uses only as many consumer threads as there are partitions.
+Records of one partition are always processed in order, one after the other.
+
+== Settings that matter for slow functions
+
+`max.poll.interval.ms`::
+The maximum time between two calls to `poll()`. The Kafka default is 5 minutes.
+If a consumer thread does not poll again within this time, the broker considers the consumer failed and rebalances its partitions, and the records that were not yet committed are delivered again.
+The time to process one poll's worth of records must therefore stay well below this value.
+
+`max.poll.records`::
+The maximum number of records returned by one poll. The Kafka default is 500.
+For slow functions this is usually the first thing to lower: 500 records at 2 seconds each is more than 16 minutes, far above the default `max.poll.interval.ms`.
+Lower `max.poll.records` (or raise `max.poll.interval.ms`) so that `max.poll.records` multiplied by the worst-case time per record fits into `max.poll.interval.ms`.
+
+`concurrency`::
+The number of consumer threads of the binding, up to the number of partitions (see above).
+This is the only setting that processes records of different partitions in parallel inside one application instance.
+Adding application instances (see `instanceCount`/consumer groups) spreads the partitions further.
+
+Batch mode (`spring.cloud.stream.bindings.<binding>.consumer.batch-mode=true`)::
+Your function receives all records of one poll as a `List` and the offsets are committed after it returns.
+The processing time of the whole list must fit into `max.poll.interval.ms`, so `max.poll.records` bounds the batch size.
+Because the function owns the whole list, it can process the records concurrently itself (for example with an executor) as long as it waits for all of them before returning.
+See xref:kafka/kafka-binder/consume-batches.adoc[Consuming Batches].
+
+The Kafka client properties are set with the `configuration` consumer property, for example:
+
+[source,properties]
+----
+spring.cloud.stream.kafka.bindings.process-in-0.consumer.configuration.max.poll.records=10
+spring.cloud.stream.kafka.bindings.process-in-0.consumer.configuration.max.poll.interval.ms=600000
+spring.cloud.stream.bindings.process-in-0.consumer.concurrency=3
+----
+
+== Running the Listener Container Threads as Virtual Threads
+
+Starting with version 5.1.1, the listener container threads of a consumer binding can be virtual threads.
+This requires Java 21 or later.
+
+To run all consumer bindings on virtual threads, enable the standard Spring Boot property:
+
+[source,properties]
+----
+spring.threads.virtual.enabled=true
+----
+
+To select virtual threads for a single binding, or to opt a binding out when the property above is enabled, use the `virtualThreads` consumer property:
+
+[source,properties]
+----
+# run only this binding on virtual threads
+spring.cloud.stream.kafka.bindings.process-in-0.consumer.virtual-threads=true
+
+# keep this binding on platform threads although spring.threads.virtual.enabled=true
+spring.cloud.stream.kafka.bindings.heavyCpu-in-0.consumer.virtual-threads=false
+----
+
+The threads are named `<destination>.<group>-<n>`, for example `orders.order-service-0`.
+A `ListenerContainerCustomizer` is invoked after the binder has applied this setting, so it can replace the executor by calling `container.getContainerProperties().setListenerTaskExecutor(...)`.
+
+IMPORTANT: Virtual threads change the kind of thread that polls and calls your function; they do not change how records are assigned.
+Each consumer thread still processes its partitions' records one at a time, `concurrency` is still limited by the number of partitions, and `max.poll.interval.ms` still applies.
+A blocking call in your function no longer ties up a platform thread, which helps when an application runs many bindings, containers or blocking clients, but it does not make a slow function faster.
+Use the settings in the previous section to keep slow functions within `max.poll.interval.ms`.
+Depending on the Java version, code that blocks inside a `synchronized` block can pin the underlying platform thread of a virtual thread.
+
+== Share Groups
+
+Kafka share groups (KIP-932) distribute the records of a partition over several consumers and acknowledge them individually, which fits slow, independent per-record work better than partition-bound consumer groups.
+The binder does not support share groups yet; the status is tracked in https://github.com/spring-cloud/spring-cloud-stream/issues/3145[GH-3145].
+Until then, use the settings on this page.

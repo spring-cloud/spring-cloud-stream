@@ -229,6 +229,14 @@ public class KafkaConsumerProperties {
 	 */
 	private boolean reactiveAtMostOnce;
 
+	/**
+	 * Whether the listener container threads of this binding are virtual threads.
+	 * When not set, the value of {@code spring.threads.virtual.enabled} is used.
+	 * Virtual threads require Java 21 or later.
+	 * @since 5.1.1
+	 */
+	private Boolean virtualThreads;
+
 
 
 	/**
@@ -517,6 +525,14 @@ public class KafkaConsumerProperties {
 
 	public void setCommonErrorHandlerBeanName(String commonErrorHandlerBeanName) {
 		this.commonErrorHandlerBeanName = commonErrorHandlerBeanName;
+	}
+
+	public Boolean getVirtualThreads() {
+		return this.virtualThreads;
+	}
+
+	public void setVirtualThreads(Boolean virtualThreads) {
+		this.virtualThreads = virtualThreads;
 	}
 
 	public boolean isReactiveAutoCommit() {

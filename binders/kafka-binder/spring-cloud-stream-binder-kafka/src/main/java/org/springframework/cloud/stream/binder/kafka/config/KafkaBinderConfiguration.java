@@ -30,6 +30,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.kafka.autoconfigure.KafkaConnectionDetails;
 import org.springframework.boot.kafka.autoconfigure.KafkaProperties;
+import org.springframework.boot.thread.Threading;
 import org.springframework.cloud.stream.binder.Binder;
 import org.springframework.cloud.stream.binder.kafka.KafkaBinderMetrics;
 import org.springframework.cloud.stream.binder.kafka.KafkaBindingRebalanceListener;
@@ -53,6 +54,7 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.env.Environment;
 import org.springframework.integration.kafka.inbound.KafkaMessageDrivenChannelAdapter;
 import org.springframework.integration.kafka.inbound.KafkaMessageSource;
 import org.springframework.integration.kafka.outbound.KafkaProducerMessageHandler;
@@ -135,8 +137,8 @@ public class KafkaBinderConfiguration {
 			ObjectProvider<ClientFactoryCustomizer> clientFactoryCustomizers,
 			ObjectProvider<ConsumerConfigCustomizer> consumerConfigCustomizers,
 			ObjectProvider<ProducerConfigCustomizer> producerConfigCustomizers,
-			ProducerListener producerListener, KafkaExtendedBindingProperties kafkaExtendedBindingProperties
-			) {
+			ProducerListener producerListener, KafkaExtendedBindingProperties kafkaExtendedBindingProperties,
+			Environment environment) {
 
 		KafkaMessageChannelBinder kafkaMessageChannelBinder = new KafkaMessageChannelBinder(
 				configurationProperties, provisioningProvider,
@@ -145,6 +147,7 @@ public class KafkaBinderConfiguration {
 		kafkaMessageChannelBinder.setProducerListener(producerListener);
 		kafkaMessageChannelBinder
 				.setExtendedBindingProperties(kafkaExtendedBindingProperties);
+		kafkaMessageChannelBinder.setVirtualThreads(Threading.VIRTUAL.isActive(environment));
 		kafkaMessageChannelBinder.setProducerMessageHandlerCustomizer(messageHandlerCustomizer);
 		kafkaMessageChannelBinder.setConsumerEndpointCustomizer(consumerCustomizer);
 		clientFactoryCustomizers.orderedStream().forEach(kafkaMessageChannelBinder::addClientFactoryCustomizer);
